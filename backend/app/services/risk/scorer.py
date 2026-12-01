@@ -117,10 +117,14 @@ class RiskScorer:
         result = await self.db.execute(stmt)
         rows = result.all()
 
-        breakdown = {"aws": 0, "gcp": 0, "azure": 0}
+        known = {"aws", "gcp", "azure"}
+        breakdown = {"aws": 0, "gcp": 0, "azure": 0, "other": 0}
         for cloud, count in rows:
-            if cloud and cloud.lower() in breakdown:
-                breakdown[cloud.lower()] = count
+            key = (cloud or "").strip().lower()
+            if key in known:
+                breakdown[key] = count
+            else:
+                breakdown["other"] += count
 
         return breakdown
 

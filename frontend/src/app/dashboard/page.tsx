@@ -486,11 +486,12 @@ export default function DashboardPage() {
       </div>
 
       {/* ═══════ ROW 3: Cloud Provider Breakdown ═══════ */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 mb-8">
         {[
           { name: "AWS", key: "aws", color: "#FF9900", icon: Cloud, perSev: { critical: 0, high: 0, medium: 0 } },
           { name: "Azure", key: "azure", color: "#0078D4", icon: Globe, perSev: { critical: 0, high: 0, medium: 0 } },
           { name: "GCP", key: "gcp", color: "#4285F4", icon: Server, perSev: { critical: 0, high: 0, medium: 0 } },
+          { name: "Code / IaC", key: "other", color: "#8B5CF6", icon: FileCode2, perSev: { critical: 0, high: 0, medium: 0 } },
         ].map((cloud) => {
           const findings = (cloudData as Record<string, number>)[cloud.key] || 0;
           const Icon = cloud.icon;

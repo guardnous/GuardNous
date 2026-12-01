@@ -23,6 +23,7 @@ class CloudBreakdown(BaseModel):
     aws: int
     gcp: int
     azure: int
+    other: int = 0
 
 
 class TopRisk(BaseModel):
