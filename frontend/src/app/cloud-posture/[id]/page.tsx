@@ -26,7 +26,8 @@ interface RuleRow {
   severity: string;
   category: string;
   resource_type: string;
-  cis_aws_1_4: string | null;
+  cis: string | null;
+  cis_benchmark: string | null;
   remediation: string;
   can_auto_fix: boolean;
   failing: number;
@@ -66,6 +67,7 @@ interface Exposure {
   public_kubernetes_endpoints: Named[];
   open_security_groups: Named[];
   buckets_without_public_access_block: string[];
+  public_storage: string[];
 }
 
 interface Change {
@@ -163,7 +165,11 @@ function Rule({ rule }: { rule: RuleRow }) {
         {open ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-gray-500" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-gray-500" />}
         <span className="w-20 shrink-0"><Severity value={rule.severity} /></span>
         <span className={`min-w-0 flex-1 truncate text-sm ${strong}`}>{rule.title}</span>
-        {rule.cis_aws_1_4 && <span className={`hidden shrink-0 text-[11px] sm:inline ${muted}`}>CIS {rule.cis_aws_1_4}</span>}
+        {rule.cis && (
+          <span className={`hidden shrink-0 text-[11px] sm:inline ${muted}`} title={`${rule.cis_benchmark} recommendation ${rule.cis}`}>
+            CIS {rule.cis}
+          </span>
+        )}
         <span className={`w-28 shrink-0 text-right text-xs ${failing ? "font-semibold text-red-700 dark:text-red-300" : muted}`}>
           {failing ? `${rule.failing} failing` : rule.passing > 0 ? `${rule.passing} passing` : rule.not_checked > 0 ? "Not checked" : "Nothing to check"}
         </span>
@@ -305,9 +311,7 @@ export default function CloudAccountPosturePage() {
       <div className={`${card} p-6`}>
         <h2 className={heading}>Connected, but not checked yet</h2>
         <p className={`mt-2 max-w-2xl text-sm ${muted}`}>
-          {account.provider === "aws"
-            ? `Sync this account and GuardNous will check its configuration against ${data.rules.length} rules: public buckets, open ports, missing MFA, unencrypted databases, logging gaps and more. Access is read-only.`
-            : `Resources of ${providerName(account.provider)} accounts are synced, but posture rules exist for AWS only today.`}
+          {`Sync this account and GuardNous will check its configuration against ${data.rules.length} ${providerName(account.provider)} rules: public storage, ports open to the internet, databases reachable by anyone, over-privileged identities and more. Access is read-only.`}
         </p>
         {account.last_error && <p className="mt-2 text-sm text-red-700 dark:text-red-300">{account.last_error}</p>}
       </div>,
@@ -320,7 +324,8 @@ export default function CloudAccountPosturePage() {
   const exposure = data.exposure;
   const exposed = exposure
     ? exposure.instances_reachable_from_internet.length + exposure.public_databases.length +
-      exposure.public_kubernetes_endpoints.length + exposure.buckets_without_public_access_block.length
+      exposure.public_kubernetes_endpoints.length + exposure.buckets_without_public_access_block.length +
+      exposure.public_storage.length
     : 0;
 
   return layout(
@@ -388,9 +393,11 @@ export default function CloudAccountPosturePage() {
               <ExposureList title="Kubernetes API endpoints open to everyone" items={exposure.public_kubernetes_endpoints} render={(n) => n.region ?? ""} />
               <ExposureList title="Buckets without a public access block"
                 items={exposure.buckets_without_public_access_block.map((name) => ({ name }))} render={() => ""} />
+              <ExposureList title="Storage open to the public"
+                items={exposure.public_storage.map((name) => ({ name }))} render={() => ""} />
               <ExposureList title="Internet-facing load balancers" items={exposure.internet_facing_load_balancers}
                 render={(n) => (n.waf ? `WAF: ${n.waf}` : "no WAF")} />
-              <ExposureList title="Security groups open to the internet" items={exposure.open_security_groups}
+              <ExposureList title="Network rules open to the internet" items={exposure.open_security_groups}
                 render={(n) => `${(n.open_to_internet ?? []).join(", ")}${n.attached_to_an_instance === false ? " · not attached to any instance" : ""}`} />
             </div>
           )}

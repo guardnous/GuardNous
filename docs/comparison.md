@@ -26,7 +26,7 @@ Most security teams are stuck between two bad options:
 | Multi-tenant RBAC | ❌ | ✅ | Partial | ✅ 72 permissions, 7 roles, org switcher |
 | Webhook-triggered PR scanning | ❌ | ✅ | ❌ | ✅ 4 VCS providers + PR comments |
 | Scheduled/recurring scans | ❌ | ✅ | ✅ | ✅ Celery Beat + cron schedules |
-| Cloud posture on live accounts (CSPM) | ❌ | ✅ | ❌ | ✅ AWS: 44 rules, 19 mapped to CIS v1.4.0 |
+| Cloud posture on live accounts (CSPM) | ❌ | ✅ | ❌ | ✅ AWS: 44 rules, verified on a live account. Azure: 19 and Google Cloud: 23, not yet run on live accounts. 50 of the 86 mapped to CIS |
 | Cloud connection without access keys | ❌ | ✅ | ❌ | ✅ AWS via OIDC federation + one CloudFormation stack |
 | Cloud fixes with approval and rollback | ❌ | Partial | ❌ | ✅ 5 AWS fixes, second-person approval |
 | AI security copilot (BYOM) | ❌ | ❌ | ❌ | ✅ OpenAI / Azure OpenAI / Azure AI Foundry / Anthropic / Ollama |

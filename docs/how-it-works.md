@@ -32,8 +32,8 @@ The same picture in more detail, followed by the main flows, the data model and 
 │                                                                          │
 │  ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐    │
 │  │ Cloud        │ │ Cloud Posture│ │ Cloud Fixes  │ │ OIDC Issuer  │    │
-│  │ Connectors   │ │ 44 AWS rules │ │ approval +   │ │ keyless AWS  │    │
-│  │ AWS·Azure·GCP│ │ 19 CIS-mapped│ │ rollback     │ │ no stored key│    │
+│  │ Connectors   │ │ 86 rules     │ │ approval +   │ │ keyless AWS  │    │
+│  │ AWS·Azure·GCP│ │ 50 CIS-mapped│ │ rollback     │ │ no stored key│    │
 │  └──────────────┘ └──────────────┘ └──────────────┘ └──────────────┘    │
 │                                                                          │
 │  ┌────────────────────────────────────────────────────────────────────┐  │

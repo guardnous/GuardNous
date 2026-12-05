@@ -18,7 +18,7 @@ from app.models.cloud_resource import CloudResource
 from app.models.finding import Finding
 from app.models.scan import Scan
 from app.services import sla
-from app.services.cloud_posture.rules import evaluate
+from app.services.cloud_posture.rules import CIS_BENCHMARKS, evaluate
 from app.services.risk.scorer import RiskScorer
 
 logger = logging.getLogger(__name__)
@@ -38,8 +38,11 @@ def _stage(start: datetime, end: datetime, summary: str) -> dict:
     }
 
 
-def discovery_stage(start: datetime, end: datetime, resources: int, regions: list[str]) -> dict:
+def discovery_stage(start: datetime, end: datetime, resources: int, regions: list[str], provider: str = "aws") -> dict:
     """Stage entry for a sync that connected to the cloud account and read its resources."""
+    if provider != "aws":
+        scope = {"azure": "the Azure subscription", "gcp": "the Google Cloud project"}.get(provider, "the account")
+        return _stage(start, end, f"Connected and read {resources} resources from {scope}")
     names = f" ({', '.join(regions)})" if len(regions) <= 6 else ""
     where = f"{len(regions)} regions{names}" if regions else "the default regions"
     return _stage(start, end, f"Connected and read {resources} resources from {where} and the global services")
@@ -62,8 +65,9 @@ async def evaluate_account(
     ``sync_stage`` is the discovery stage entry from the sync that just read the
     cloud (see :func:`discovery_stage`); omit it when re-checking synced data.
     """
-    if provider != "aws":
-        return {"evaluated": False, "reason": f"Posture rules exist for AWS only, not {provider}."}
+    if provider not in CIS_BENCHMARKS:
+        return {"evaluated": False, "reason": f"There are no posture rules for {provider}."}
+    cis_key = CIS_BENCHMARKS[provider][0]
 
     rows = (await db.execute(
         select(CloudResource).where(
@@ -122,7 +126,7 @@ async def evaluate_account(
                 metadata_={
                     "source": DETECTED_BY, "resource_id": result.resource["resource_id"],
                     "account_id": account_id, "region": result.resource["region"],
-                    **({"cis_aws_1_4": result.rule.cis} if result.rule.cis else {}),
+                    **({cis_key: result.rule.cis} if result.rule.cis else {}),
                 },
             ))
             opened += 1

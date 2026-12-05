@@ -36,7 +36,8 @@ and every action an agent takes is recorded and needs a person's approval. It do
    one place to triage, assign and track findings.
 2. **Cloud posture.** It connects to a live AWS account without access keys, reads its
    configuration, and checks it against 44 rules (19 mapped to CIS AWS Foundations v1.4.0).
-   Azure and Google Cloud accounts can be connected and inventoried; posture rules are AWS-only today.
+   Azure subscriptions (19 rules) and Google Cloud projects (23 rules) are checked the same way;
+   those rules are tested against the cloud SDKs but have not yet been run on a live account.
 3. **AI agents that act, with approval.** 20 agents with 72 tools answer questions from your real
    data, open fix pull requests, post to Slack and fix cloud misconfigurations. Anything that
    changes something stops and waits for a person to approve the exact change.
@@ -75,7 +76,7 @@ More in [Getting started](docs/getting-started.md) and [Configuration](docs/conf
 |---|---|---|
 | **Scanning** | 9 scanner adapters behind one interface: Semgrep, Trivy, Checkov, tfsec, Gitleaks, plus built-in Terraform, CloudFormation, Bicep and secrets scanners. Results from any other tool come in through SARIF | [Features](docs/features.md) · [Plugins](docs/plugins.md) · [SARIF import](docs/sarif-import.md) |
 | **Findings** | Triage, assignment, notes and bulk actions. Decisions are kept when a repository is scanned again. Every finding gets a remediation deadline from its severity | [Features](docs/features.md) |
-| **Cloud posture** | AWS connected through OIDC federation, with no access keys stored. 44 rules, an internet-exposure view, and 5 fixes that can be rolled back | [Features](docs/features.md) |
+| **Cloud posture** | AWS connected through OIDC federation, with no access keys stored. 86 rules across AWS (44), Azure (19) and Google Cloud (23), an internet-exposure view, and 5 AWS fixes that can be rolled back | [Features](docs/features.md) |
 | **AI agents** | Chat on your live data with file attachments and PDF export, and background agent runs with step and token budgets. Bring your own model: OpenAI, Azure OpenAI, Azure AI Foundry, Anthropic or a local Ollama | [Features](docs/features.md) · [AGENTS.md](AGENTS.md) · [SKILLS.md](SKILLS.md) |
 | **Approval** | A fix pull request, a cloud fix or a Slack message runs only after a person approves the exact change. Changes outside GuardNous need a second person | [How it works](docs/how-it-works.md) |
 | **Governance** | 6 compliance frameworks with 92 controls, a policy engine with 21 built-in policies, SBOM export in CycloneDX 1.5, and PDF reports on a schedule | [Features](docs/features.md) |
@@ -95,6 +96,7 @@ Everything has automated tests. Not everything has been run against the real ser
 | Install with Docker Compose, the scanners, findings and triage | ✅ Verified |
 | **GitHub**: connect, scan repositories, fix pull requests | ✅ Verified |
 | **AWS**: keyless connection, reading an account, the 44 rules | ✅ Verified |
+| **Azure and Google Cloud**: reading an account, the 19 and 23 rules | 🧪 Tested with simulated services only |
 | AI chat and agent runs with approval (Azure AI Foundry) | ✅ Verified |
 | **GitLab, Bitbucket, Azure DevOps** | 🧪 Tested with simulated services only |
 | **Azure, Google Cloud**: connect and inventory | 🧪 Tested with simulated services only |

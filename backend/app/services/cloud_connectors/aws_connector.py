@@ -182,12 +182,12 @@ class AWSConnector(BaseCloudConnector):
             logger.warning("Could not list enabled AWS regions (%s); scanning the default regions", exc)
         return list(DEFAULT_AWS_REGIONS)
 
-    @staticmethod
-    def _collect(rtype: str, where: str, collect, *args) -> list[DiscoveredResource]:
+    def _collect(self, rtype: str, where: str, collect, *args) -> list[DiscoveredResource]:
         """Run one collector; a failure in one service must not stop the others."""
         try:
             return collect(*args)
         except Exception as exc:  # noqa: BLE001
+            self.failed_types.add(rtype)
             logger.warning("AWS %s discovery failed in %s: %s", rtype, where, exc)
             return []
 

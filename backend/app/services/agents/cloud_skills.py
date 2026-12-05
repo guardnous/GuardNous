@@ -15,7 +15,10 @@ from sqlalchemy import func, select
 from app.models.cloud_resource import CloudResource
 from app.models.finding import Finding
 from app.services.cloud_posture.engine import DETECTED_BY
-from app.services.cloud_posture.rules import ADMIN_PORTS, SENSITIVE_PORTS, WORLD, _covers, _world_ports
+from app.services.cloud_posture import rules_azure, rules_gcp
+from app.services.cloud_posture.rules import (
+    ADMIN_PORTS, SENSITIVE_PORTS, WORLD, Inventory, Unknown, _covers, _world_ports,
+)
 
 _MAX = 50
 
@@ -26,8 +29,24 @@ def not_connected(what: str, how: str) -> dict:
 
 _NO_CLOUD = (
     "No synced cloud resources of the kind this needs were found.",
-    "Connect an AWS account under Cloud Connectors and run a sync, then ask again.",
+    "Connect an AWS, Azure or Google Cloud account under Cloud Connectors and run a sync, then ask again.",
 )
+_NAMED_PORTS = {**ADMIN_PORTS, **SENSITIVE_PORTS, 80: "HTTP", 443: "HTTPS"}
+
+
+def _named_open_ports(config: dict, is_open) -> list[str]:
+    """Well-known ports an Azure network security group or Google Cloud firewall rule opens to the internet."""
+    try:
+        return [f"{name} ({port})" for port, name in sorted(_NAMED_PORTS.items()) if is_open(config, port)]
+    except Unknown:
+        return []
+
+
+def _fails(check, config: dict) -> bool:
+    try:
+        return bool(check(config, Inventory()))
+    except Unknown:
+        return False
 
 
 async def _resources(ctx, *types: str) -> list[CloudResource]:
@@ -186,6 +205,8 @@ async def internet_exposure(ctx, **_: Any) -> dict:
     """
     rows = await _resources(
         ctx, "aws_security_group", "aws_ec2_instance", "aws_rds_instance", "aws_lb", "aws_eks_cluster", "aws_s3_bucket",
+        "azurerm_network_security_group", "azurerm_mssql_server", "azurerm_storage_account",
+        "google_compute_firewall", "google_sql_database_instance", "google_storage_bucket",
     )
     if not rows:
         return not_connected(_NO_CLOUD[0], _NO_CLOUD[1])
@@ -207,11 +228,35 @@ async def internet_exposure(ctx, **_: Any) -> dict:
                               "imdsv1_allowed": (c.get("metadata_options") or {}).get("http_tokens") != "required"})
     used = {g for inst in by_type.get("aws_ec2_instance", []) for g in inst.config.get("security_groups") or []}
 
+    # Azure network security groups and Google Cloud firewall rules. Which machines
+    # they apply to is not synced, so they are listed without that match.
+    open_rules = [
+        {**_brief(r), "group_id": r.resource_name, "open_to_internet": ports, "attached_to_an_instance": None}
+        for rtype, is_open in (
+            ("azurerm_network_security_group", lambda c, port: rules_azure._open_rule(c, port) is not None),
+            ("google_compute_firewall", rules_gcp._open_to_world),
+        )
+        for r in by_type.get(rtype, [])
+        if (ports := _named_open_ports(r.config or {}, is_open))
+    ]
+    open_databases = [
+        {**_brief(r), "engine": engine(r.config or {}), "encrypted": None}
+        for rtype, check, engine in (
+            ("azurerm_mssql_server", rules_azure.sql_any_ip, lambda c: "Azure SQL"),
+            ("google_sql_database_instance", rules_gcp.sql_any_ip, lambda c: c.get("database_version") or "Cloud SQL"),
+        )
+        for r in by_type.get(rtype, []) if _fails(check, r.config or {})
+    ]
+
     return {
         "instances_reachable_from_internet": instances,
         "public_databases": [
             {**_brief(r), "engine": r.config.get("engine"), "encrypted": r.config.get("storage_encrypted")}
             for r in by_type.get("aws_rds_instance", []) if r.config.get("publicly_accessible")
+        ] + open_databases,
+        "public_storage": [
+            f.resource_name for f in await _posture_findings(ctx, rule_prefixes=("GN-AZURE-STG-001", "GN-GCP-GCS-001"))
+            if not ctx.meta.get("cloud_account") or (f.metadata_ or {}).get("account_id") == ctx.meta["cloud_account"]
         ],
         "internet_facing_load_balancers": [
             {**_brief(r), "dns_name": r.config.get("dns_name"), "waf": r.config.get("waf_web_acl"),
@@ -226,9 +271,10 @@ async def internet_exposure(ctx, **_: Any) -> dict:
             {**_brief(groups[gid]), "group_id": gid, "open_to_internet": ports,
              "attached_to_an_instance": gid in used if by_type.get("aws_ec2_instance") else None}
             for gid, ports in open_groups.items()
-        ][:_MAX],
+        ][:_MAX] + open_rules[:_MAX],
         "buckets_without_public_access_block": [
             f.resource_name for f in await _posture_findings(ctx, rule_prefixes=("GN-AWS-S3-001",))
+            if not ctx.meta.get("cloud_account") or (f.metadata_ or {}).get("account_id") == ctx.meta["cloud_account"]
         ],
     }
 
@@ -258,30 +304,48 @@ async def scan_exposed_ports(ctx, **_: Any) -> dict:
 
 async def audit_iam_permissions(ctx, **_: Any) -> dict:
     return await _view(
-        ctx, ("aws_iam_user", "aws_iam_role", "aws_account"), rule_prefixes=("GN-AWS-IAM", "GN-AWS-ACCT-00"),
+        ctx,
+        ("aws_iam_user", "aws_iam_role", "aws_account",
+         "azurerm_role_assignment", "azurerm_role_definition", "google_project_iam_binding"),
+        rule_prefixes=("GN-AWS-IAM", "GN-AWS-ACCT-00", "GN-AZURE-IAM", "GN-GCP-IAM", "GN-GCP-GCE-001", "GN-GCP-GCE-002"),
         describe=lambda r: {
             **_brief(r), "admin": r.config.get("has_admin_access"), "mfa": r.config.get("mfa_enabled"),
             "console_access": r.config.get("has_console_access"), "cross_account": r.config.get("allows_cross_account"),
             "attached_policies": r.config.get("attached_policies"),
-        } if r.resource_type != "aws_account" else {**_brief(r), **_public_config(r.config)},
+        } if r.resource_type in ("aws_iam_user", "aws_iam_role") else {**_brief(r), **_public_config(r.config)},
     )
 
 
 async def check_encryption_posture(ctx, **_: Any) -> dict:
     return await _view(
         ctx, ("aws_s3_bucket", "aws_rds_instance", "aws_ebs_volume", "aws_kms_key", "aws_region_settings",
-              "aws_cloudtrail_trail", "aws_lb", "aws_eks_cluster", "aws_acm_certificate"),
+              "aws_cloudtrail_trail", "aws_lb", "aws_eks_cluster", "aws_acm_certificate",
+              "azurerm_storage_account", "azurerm_mssql_server", "google_sql_database_instance"),
         categories=("encryption",),
     )
 
 
+def _describe_backup(r: CloudResource) -> dict:
+    c = r.config or {}
+    if r.resource_type == "aws_rds_instance":
+        return {**_brief(r), "backup_retention_days": c.get("backup_retention_period"),
+                "deletion_protection": c.get("deletion_protection"), "multi_az": c.get("multi_az")}
+    if r.resource_type == "aws_s3_bucket":
+        return {**_brief(r), "versioning": (c.get("versioning") or {}).get("status")}
+    if r.resource_type == "azurerm_key_vault":
+        return {**_brief(r), "soft_delete": c.get("soft_delete_enabled"), "purge_protection": c.get("purge_protection_enabled")}
+    if r.resource_type == "google_sql_database_instance":
+        return {**_brief(r), "backups": c.get("backup_enabled"), "deletion_protection": c.get("deletion_protection")}
+    return {**_brief(r), "versioning": c.get("versioning_enabled")}
+
+
 async def assess_backup_security(ctx, **_: Any) -> dict:
     return await _view(
-        ctx, ("aws_rds_instance", "aws_s3_bucket"), rule_prefixes=("GN-AWS-RDS-003", "GN-AWS-RDS-004", "GN-AWS-S3-002"),
-        describe=lambda r: {
-            **_brief(r), "backup_retention_days": r.config.get("backup_retention_period"),
-            "deletion_protection": r.config.get("deletion_protection"), "multi_az": r.config.get("multi_az"),
-        } if r.resource_type == "aws_rds_instance" else {**_brief(r), "versioning": (r.config.get("versioning") or {}).get("status")},
+        ctx,
+        ("aws_rds_instance", "aws_s3_bucket", "azurerm_key_vault", "google_sql_database_instance", "google_storage_bucket"),
+        rule_prefixes=("GN-AWS-RDS-003", "GN-AWS-RDS-004", "GN-AWS-S3-002", "GN-AZURE-KV-001",
+                       "GN-GCP-SQL-004", "GN-GCP-SQL-005", "GN-GCP-GCS-003"),
+        describe=_describe_backup,
     )
 
 

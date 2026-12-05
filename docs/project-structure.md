@@ -46,7 +46,7 @@ guardnous/
 │   │   │   │   ├── llm.py             # Multi-provider LLM client (BYOM)
 │   │   │   │   └── ...                 # autofix, triage, knowledge, PR creator
 │   │   │   ├── cloud_connectors/ # AWS, Azure, GCP resource discovery
-│   │   │   ├── cloud_posture/   # 44 AWS rules, evaluation engine, fixes with rollback
+│   │   │   ├── cloud_posture/   # 86 rules (AWS, Azure, Google Cloud), evaluation engine, AWS fixes with rollback
 │   │   │   ├── federation/      # OIDC issuer + keyless AWS connection (CloudFormation template)
 │   │   │   └── cve/             # CVE sync (NVD + GHSA + EPSS)
 │   │   └── tasks/               # Celery jobs (scans, cloud sync, agent runs, CVE sync, reports, health monitor)

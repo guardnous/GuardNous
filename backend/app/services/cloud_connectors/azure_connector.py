@@ -1,14 +1,31 @@
-"""Azure Cloud Connector — discovers Storage Accounts, NSGs, SQL, Key Vaults, VMs, RBAC."""
+"""Azure connector: storage accounts, network security groups, SQL servers, key vaults,
+virtual machines, role assignments and custom roles of one subscription.
+
+Each collector records the settings the posture rules read. A setting that
+could not be read is listed in ``config["_unreadable"]`` so the rules report
+it as "not checked" instead of guessing. A resource type whose listing failed
+is added to ``failed_types`` so the sync keeps what it already knows about it.
+"""
 
 from __future__ import annotations
 
 import logging
+from typing import Callable
 
 from app.services.cloud_connectors.base import (
     BaseCloudConnector, DiscoveredResource, demo_data_enabled, require_modules, sdk_missing,
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _plain(value):
+    """An SDK enum as its plain string; anything else unchanged."""
+    return getattr(value, "value", value)
+
+
+def _resource_group(resource_id: str) -> str:
+    return resource_id.split("/")[4]
 
 
 class AzureConnector(BaseCloudConnector):
@@ -20,6 +37,7 @@ class AzureConnector(BaseCloudConnector):
         "azurerm_key_vault",
         "azurerm_virtual_machine",
         "azurerm_role_assignment",
+        "azurerm_role_definition",
     ]
 
     def _get_credential(self):
@@ -55,7 +73,6 @@ class AzureConnector(BaseCloudConnector):
 
     async def discover(self, resource_types: list[str] | None = None) -> list[DiscoveredResource]:
         types_to_discover = self._filter_types(resource_types)
-        resources: list[DiscoveredResource] = []
 
         try:
             cred = self._get_credential()
@@ -68,333 +85,256 @@ class AzureConnector(BaseCloudConnector):
             logger.error(f"Azure credential error: {e}")
             raise
 
-        sub_id = self._sub_id
-
-        if "azurerm_storage_account" in types_to_discover:
-            resources.extend(self._discover_storage_accounts(cred, sub_id))
-        if "azurerm_network_security_group" in types_to_discover:
-            resources.extend(self._discover_nsgs(cred, sub_id))
-        if "azurerm_mssql_server" in types_to_discover:
-            resources.extend(self._discover_sql_servers(cred, sub_id))
-        if "azurerm_key_vault" in types_to_discover:
-            resources.extend(self._discover_key_vaults(cred, sub_id))
-        if "azurerm_virtual_machine" in types_to_discover:
-            resources.extend(self._discover_vms(cred, sub_id))
-        if "azurerm_role_assignment" in types_to_discover:
-            resources.extend(self._discover_role_assignments(cred, sub_id))
+        collectors: dict[str, Callable] = {
+            "azurerm_storage_account": self._discover_storage_accounts,
+            "azurerm_network_security_group": self._discover_nsgs,
+            "azurerm_mssql_server": self._discover_sql_servers,
+            "azurerm_key_vault": self._discover_key_vaults,
+            "azurerm_virtual_machine": self._discover_vms,
+            "azurerm_role_assignment": self._discover_role_assignments,
+            "azurerm_role_definition": self._discover_custom_roles,
+        }
+        resources: list[DiscoveredResource] = []
+        for rtype, collect in collectors.items():
+            if rtype not in types_to_discover:
+                continue
+            try:
+                resources.extend(collect(cred, self._sub_id))
+            except Exception as exc:  # noqa: BLE001 - one service failing must not stop the others
+                self.failed_types.add(rtype)
+                logger.warning("Azure %s discovery failed: %s", rtype, exc)
 
         logger.info(f"Azure discovery complete: {len(resources)} resources found")
         return resources
 
+    def _resource(self, rtype: str, item, sub_id: str, config: dict, region: str | None = None) -> DiscoveredResource:
+        return DiscoveredResource(
+            provider="azure", resource_type=rtype, resource_id=item.id, resource_name=item.name,
+            region=region or getattr(item, "location", None) or "global", account_id=sub_id,
+            config=config, tags=dict(getattr(item, "tags", None) or {}),
+        )
+
     # ── Storage Accounts ─────────────────────────────────────────────────────
 
     def _discover_storage_accounts(self, cred, sub_id: str) -> list[DiscoveredResource]:
+        from azure.mgmt.storage import StorageManagementClient
+
         results = []
-        try:
-            from azure.mgmt.storage import StorageManagementClient
-            client = StorageManagementClient(cred, sub_id)
-            for sa in client.storage_accounts.list():
-                config = {
-                    "name": sa.name,
-                    "kind": sa.kind,
-                    "sku_name": sa.sku.name if sa.sku else None,
-                    "location": sa.location,
-                    "https_only": sa.enable_https_traffic_only,
-                    "min_tls_version": sa.minimum_tls_version,
-                    "allow_blob_public_access": getattr(sa, "allow_blob_public_access", None),
-                    "network_default_action": sa.network_rule_set.default_action if sa.network_rule_set else "Allow",
-                    "encryption_services": {
-                        "blob": bool(sa.encryption and sa.encryption.services and sa.encryption.services.blob),
-                        "file": bool(sa.encryption and sa.encryption.services and sa.encryption.services.file),
-                    },
-                    "infrastructure_encryption_enabled": getattr(sa, "require_infrastructure_encryption", False),
-                }
-                tags = dict(sa.tags) if sa.tags else {}
-                results.append(DiscoveredResource(
-                    provider="azure",
-                    resource_type="azurerm_storage_account",
-                    resource_id=sa.id,
-                    resource_name=sa.name,
-                    region=sa.location,
-                    account_id=sub_id,
-                    config=config, tags=tags,
-                ))
-        except ImportError:
-            pass
-        except Exception as e:
-            logger.warning(f"Azure storage discovery failed: {e}")
+        for sa in StorageManagementClient(cred, sub_id).storage_accounts.list():
+            encryption = sa.encryption
+            services = encryption.services if encryption else None
+            config = {
+                "name": sa.name,
+                "kind": _plain(sa.kind),
+                "sku_name": _plain(sa.sku.name) if sa.sku else None,
+                "location": sa.location,
+                "https_only": sa.enable_https_traffic_only,
+                "min_tls_version": _plain(sa.minimum_tls_version),
+                "allow_blob_public_access": sa.allow_blob_public_access,
+                "public_network_access": _plain(sa.public_network_access),
+                # Azure applies Allow when an account has no network rule set.
+                "network_default_action": _plain(sa.network_rule_set.default_action) if sa.network_rule_set else "Allow",
+                "encryption_services": {
+                    "blob": bool(services and services.blob and services.blob.enabled),
+                    "file": bool(services and services.file and services.file.enabled),
+                },
+                "infrastructure_encryption_enabled": bool(encryption and encryption.require_infrastructure_encryption),
+            }
+            results.append(self._resource("azurerm_storage_account", sa, sub_id, config))
         return results
 
     # ── NSGs ─────────────────────────────────────────────────────────────────
 
     def _discover_nsgs(self, cred, sub_id: str) -> list[DiscoveredResource]:
+        from azure.mgmt.network import NetworkManagementClient
+
         results = []
-        try:
-            from azure.mgmt.network import NetworkManagementClient
-            client = NetworkManagementClient(cred, sub_id)
-            for nsg in client.network_security_groups.list_all():
-                inbound_rules = []
-                for rule in (nsg.security_rules or []):
-                    if rule.direction == "Inbound":
-                        inbound_rules.append({
-                            "name": rule.name,
-                            "priority": rule.priority,
-                            "access": rule.access,
-                            "protocol": rule.protocol,
-                            "source_address_prefix": rule.source_address_prefix,
-                            "destination_port_range": rule.destination_port_range,
-                        })
-                config = {
-                    "name": nsg.name,
-                    "location": nsg.location,
-                    "inbound_rules": inbound_rules,
-                    "allows_ssh_from_internet": any(
-                        r["source_address_prefix"] in ("*", "Internet", "0.0.0.0/0")
-                        and r["access"] == "Allow" and r.get("destination_port_range") in ("22", "*")
-                        for r in inbound_rules
-                    ),
-                    "allows_rdp_from_internet": any(
-                        r["source_address_prefix"] in ("*", "Internet", "0.0.0.0/0")
-                        and r["access"] == "Allow" and r.get("destination_port_range") in ("3389", "*")
-                        for r in inbound_rules
-                    ),
+        for nsg in NetworkManagementClient(cred, sub_id).network_security_groups.list_all():
+            inbound_rules = [
+                {
+                    "name": rule.name,
+                    "priority": rule.priority,
+                    "access": _plain(rule.access),
+                    "protocol": _plain(rule.protocol),
+                    # A rule names its sources and ports in the singular field, the plural one, or both.
+                    "sources": [s for s in [rule.source_address_prefix, *(rule.source_address_prefixes or [])] if s],
+                    "ports": [p for p in [rule.destination_port_range, *(rule.destination_port_ranges or [])] if p],
                 }
-                tags = dict(nsg.tags) if nsg.tags else {}
-                results.append(DiscoveredResource(
-                    provider="azure",
-                    resource_type="azurerm_network_security_group",
-                    resource_id=nsg.id,
-                    resource_name=nsg.name,
-                    region=nsg.location,
-                    account_id=sub_id,
-                    config=config, tags=tags,
-                ))
-        except ImportError:
-            pass
-        except Exception as e:
-            logger.warning(f"Azure NSG discovery failed: {e}")
+                for rule in (nsg.security_rules or []) if _plain(rule.direction) == "Inbound"
+            ]
+            config = {"name": nsg.name, "location": nsg.location, "inbound_rules": inbound_rules}
+            results.append(self._resource("azurerm_network_security_group", nsg, sub_id, config))
         return results
 
     # ── SQL Servers ──────────────────────────────────────────────────────────
 
     def _discover_sql_servers(self, cred, sub_id: str) -> list[DiscoveredResource]:
-        results = []
-        try:
-            from azure.mgmt.sql import SqlManagementClient
-            client = SqlManagementClient(cred, sub_id)
-            for srv in client.servers.list():
-                # Get auditing settings
-                audit_enabled = False
-                try:
-                    rg = srv.id.split("/")[4]
-                    audit = client.server_blob_auditing_policies.get(rg, srv.name)
-                    audit_enabled = audit.state == "Enabled"
-                except Exception:
-                    pass
+        from azure.mgmt.sql import SqlManagementClient
 
-                config = {
-                    "name": srv.name,
-                    "location": srv.location,
-                    "version": srv.version,
-                    "administrator_login": srv.administrator_login,
-                    "fully_qualified_domain_name": srv.fully_qualified_domain_name,
-                    "public_network_access": getattr(srv, "public_network_access", "Enabled"),
-                    "minimal_tls_version": getattr(srv, "minimal_tls_version", "1.0"),
-                    "auditing_enabled": audit_enabled,
-                }
-                tags = dict(srv.tags) if srv.tags else {}
-                results.append(DiscoveredResource(
-                    provider="azure",
-                    resource_type="azurerm_mssql_server",
-                    resource_id=srv.id,
-                    resource_name=srv.name,
-                    region=srv.location,
-                    account_id=sub_id,
-                    config=config, tags=tags,
-                ))
-        except ImportError:
-            pass
-        except Exception as e:
-            logger.warning(f"Azure SQL discovery failed: {e}")
+        client = SqlManagementClient(cred, sub_id)
+        results = []
+        for srv in client.servers.list():
+            rg = _resource_group(srv.id)
+            config = {
+                "name": srv.name,
+                "location": srv.location,
+                "version": srv.version,
+                "fully_qualified_domain_name": srv.fully_qualified_domain_name,
+                "public_network_access": _plain(srv.public_network_access),
+                "minimal_tls_version": _plain(srv.minimal_tls_version),
+            }
+            unreadable = []
+            try:
+                config["auditing_enabled"] = _plain(client.server_blob_auditing_policies.get(rg, srv.name).state) == "Enabled"
+            except Exception as exc:  # noqa: BLE001
+                unreadable.append("auditing_enabled")
+                logger.warning("Azure SQL auditing of %s could not be read: %s", srv.name, exc)
+            try:
+                config["firewall_rules"] = [
+                    {"name": r.name, "start_ip": r.start_ip_address, "end_ip": r.end_ip_address}
+                    for r in client.firewall_rules.list_by_server(rg, srv.name)
+                ]
+            except Exception as exc:  # noqa: BLE001
+                unreadable.append("firewall_rules")
+                logger.warning("Azure SQL firewall rules of %s could not be read: %s", srv.name, exc)
+            if unreadable:
+                config["_unreadable"] = unreadable
+            results.append(self._resource("azurerm_mssql_server", srv, sub_id, config))
         return results
 
     # ── Key Vaults ───────────────────────────────────────────────────────────
 
     def _discover_key_vaults(self, cred, sub_id: str) -> list[DiscoveredResource]:
+        from azure.mgmt.keyvault import KeyVaultManagementClient
+
         results = []
-        try:
-            from azure.mgmt.keyvault import KeyVaultManagementClient
-            client = KeyVaultManagementClient(cred, sub_id)
-            for vault in client.vaults.list():
-                props = vault.properties
-                config = {
-                    "name": vault.name,
-                    "location": vault.location,
-                    "sku_name": props.sku.name if props.sku else None,
-                    "soft_delete_enabled": getattr(props, "enable_soft_delete", True),
-                    "purge_protection_enabled": getattr(props, "enable_purge_protection", False),
-                    "enable_rbac_authorization": getattr(props, "enable_rbac_authorization", False),
-                    "public_network_access": getattr(props, "public_network_access", "Enabled"),
-                    "network_acls_default_action": (
-                        props.network_acls.default_action if props.network_acls else "Allow"
-                    ),
-                }
-                tags = dict(vault.tags) if vault.tags else {}
-                results.append(DiscoveredResource(
-                    provider="azure",
-                    resource_type="azurerm_key_vault",
-                    resource_id=vault.id,
-                    resource_name=vault.name,
-                    region=vault.location,
-                    account_id=sub_id,
-                    config=config, tags=tags,
-                ))
-        except ImportError:
-            pass
-        except Exception as e:
-            logger.warning(f"Azure Key Vault discovery failed: {e}")
+        # list_by_subscription returns vaults with their properties; list() returns bare resources.
+        for vault in KeyVaultManagementClient(cred, sub_id).vaults.list_by_subscription():
+            props = vault.properties
+            config = {
+                "name": vault.name,
+                "location": vault.location,
+                "sku_name": _plain(props.sku.name) if props.sku else None,
+                "soft_delete_enabled": props.enable_soft_delete,       # no value: on, the default since 2020
+                "purge_protection_enabled": bool(props.enable_purge_protection),
+                "enable_rbac_authorization": bool(props.enable_rbac_authorization),
+                "public_network_access": props.public_network_access,
+                # Azure applies Allow when a vault has no network rules.
+                "network_acls_default_action": _plain(props.network_acls.default_action) if props.network_acls else "Allow",
+            }
+            results.append(self._resource("azurerm_key_vault", vault, sub_id, config))
         return results
 
     # ── Virtual Machines ─────────────────────────────────────────────────────
 
     def _discover_vms(self, cred, sub_id: str) -> list[DiscoveredResource]:
+        from azure.mgmt.compute import ComputeManagementClient
+
         results = []
-        try:
-            from azure.mgmt.compute import ComputeManagementClient
-            client = ComputeManagementClient(cred, sub_id)
-            for vm in client.virtual_machines.list_all():
-                os_profile = vm.os_profile or type("O", (), {"linux_configuration": None, "windows_configuration": None})()
-                config = {
-                    "name": vm.name,
-                    "location": vm.location,
-                    "vm_size": vm.hardware_profile.vm_size if vm.hardware_profile else None,
-                    "os_type": "linux" if os_profile.linux_configuration else "windows",
-                    "os_disk_encryption": bool(
-                        vm.storage_profile and vm.storage_profile.os_disk
-                        and vm.storage_profile.os_disk.encryption_settings
-                    ),
-                    "data_disks_count": len(vm.storage_profile.data_disks) if vm.storage_profile else 0,
-                    "managed_identity": bool(vm.identity),
-                    "identity_type": vm.identity.type if vm.identity else None,
-                    "availability_zone": vm.zones[0] if vm.zones else None,
-                }
-                tags = dict(vm.tags) if vm.tags else {}
-                results.append(DiscoveredResource(
-                    provider="azure",
-                    resource_type="azurerm_virtual_machine",
-                    resource_id=vm.id,
-                    resource_name=vm.name,
-                    region=vm.location,
-                    account_id=sub_id,
-                    config=config, tags=tags,
-                ))
-        except ImportError:
-            pass
-        except Exception as e:
-            logger.warning(f"Azure VM discovery failed: {e}")
+        for vm in ComputeManagementClient(cred, sub_id).virtual_machines.list_all():
+            os_profile, storage = vm.os_profile, vm.storage_profile
+            os_disk = storage.os_disk if storage else None
+            config = {
+                "name": vm.name,
+                "location": vm.location,
+                "vm_size": _plain(vm.hardware_profile.vm_size) if vm.hardware_profile else None,
+                "os_type": "linux" if os_profile and os_profile.linux_configuration else "windows",
+                "data_disks_count": len(storage.data_disks or []) if storage else 0,
+                "managed_identity": bool(vm.identity),
+                "identity_type": _plain(vm.identity.type) if vm.identity else None,
+                "availability_zone": vm.zones[0] if vm.zones else None,
+            }
+            if os_disk is None:
+                config["_unreadable"] = ["uses_managed_disks"]
+            else:
+                config["uses_managed_disks"] = os_disk.managed_disk is not None
+            results.append(self._resource("azurerm_virtual_machine", vm, sub_id, config))
         return results
 
-    # ── Role Assignments ─────────────────────────────────────────────────────
+    # ── Role Assignments and Custom Roles ────────────────────────────────────
 
     def _discover_role_assignments(self, cred, sub_id: str) -> list[DiscoveredResource]:
-        results = []
-        try:
-            from azure.mgmt.authorization import AuthorizationManagementClient
-            client = AuthorizationManagementClient(cred, sub_id)
-            role_defs = {}
-            for rd in client.role_definitions.list(scope=f"/subscriptions/{sub_id}"):
-                role_defs[rd.id] = rd.role_name
+        from azure.mgmt.authorization import AuthorizationManagementClient
 
-            for ra in client.role_assignments.list_for_subscription():
-                role_name = role_defs.get(ra.role_definition_id, "Unknown")
-                config = {
-                    "principal_id": ra.principal_id,
-                    "principal_type": ra.principal_type,
-                    "role_definition_name": role_name,
-                    "scope": ra.scope,
-                    "is_subscription_scope": ra.scope == f"/subscriptions/{sub_id}",
-                    "is_owner_or_contributor": role_name in ("Owner", "Contributor"),
-                }
-                results.append(DiscoveredResource(
-                    provider="azure",
-                    resource_type="azurerm_role_assignment",
-                    resource_id=ra.id,
-                    resource_name=f"{role_name} → {ra.principal_id[:8]}",
-                    region="global",
-                    account_id=sub_id,
-                    config=config,
-                ))
-        except ImportError:
-            pass
-        except Exception as e:
-            logger.warning(f"Azure role assignment discovery failed: {e}")
+        client = AuthorizationManagementClient(cred, sub_id)
+        role_names = {rd.id: rd.role_name for rd in client.role_definitions.list(scope=f"/subscriptions/{sub_id}")}
+        results = []
+        for ra in client.role_assignments.list_for_subscription():
+            role_name = role_names.get(ra.role_definition_id, "Unknown")
+            config = {
+                "principal_id": ra.principal_id,
+                "principal_type": _plain(ra.principal_type),
+                "role_definition_name": role_name,
+                "scope": ra.scope,
+                "is_subscription_scope": (ra.scope or "").lower() == f"/subscriptions/{sub_id}".lower(),
+                "is_owner_or_contributor": role_name in ("Owner", "Contributor"),
+            }
+            results.append(DiscoveredResource(
+                provider="azure", resource_type="azurerm_role_assignment", resource_id=ra.id,
+                resource_name=f"{role_name} → {(ra.principal_id or '')[:8]}", region="global", account_id=sub_id,
+                config=config,
+            ))
+        return results
+
+    def _discover_custom_roles(self, cred, sub_id: str) -> list[DiscoveredResource]:
+        from azure.mgmt.authorization import AuthorizationManagementClient
+
+        client = AuthorizationManagementClient(cred, sub_id)
+        results = []
+        for rd in client.role_definitions.list(scope=f"/subscriptions/{sub_id}", filter="type eq 'CustomRole'"):
+            config = {
+                "role_name": rd.role_name,
+                "role_type": rd.role_type,
+                "actions": sorted({a for p in (rd.permissions or []) for a in (p.actions or [])}),
+                "assignable_scopes": list(rd.assignable_scopes or []),
+            }
+            results.append(DiscoveredResource(
+                provider="azure", resource_type="azurerm_role_definition", resource_id=rd.id,
+                resource_name=rd.role_name or rd.id, region="global", account_id=sub_id, config=config,
+            ))
         return results
 
     # ── Simulated ─────────────────────────────────────────────────────────────
 
     def _simulated_resources(self) -> list[DiscoveredResource]:
         sub_id = self._sub_id
+
+        def sample(rtype: str, group: str, arm_type: str, name: str, **config) -> DiscoveredResource:
+            return DiscoveredResource(
+                provider="azure", resource_type=rtype,
+                resource_id=f"/subscriptions/{sub_id}/resourceGroups/{group}/providers/{arm_type}/{name}",
+                resource_name=name, region="eastus", account_id=sub_id, config={"name": name, **config},
+            )
+
         return [
-            DiscoveredResource(
-                provider="azure", resource_type="azurerm_storage_account",
-                resource_id=f"/subscriptions/{sub_id}/resourceGroups/rg-prod/providers/Microsoft.Storage/storageAccounts/prodappstorage",
-                resource_name="prodappstorage", region="eastus", account_id=sub_id,
-                config={
-                    "name": "prodappstorage", "kind": "StorageV2",
-                    "https_only": True, "min_tls_version": "TLS1_2",
-                    "allow_blob_public_access": False,
-                    "network_default_action": "Deny",
-                    "encryption_services": {"blob": True, "file": True},
-                    "infrastructure_encryption_enabled": True,
-                },
+            sample(
+                "azurerm_storage_account", "rg-prod", "Microsoft.Storage/storageAccounts", "prodappstorage",
+                kind="StorageV2", https_only=True, min_tls_version="TLS1_2", allow_blob_public_access=False,
+                network_default_action="Deny", encryption_services={"blob": True, "file": True},
+                infrastructure_encryption_enabled=True,
             ),
-            DiscoveredResource(
-                provider="azure", resource_type="azurerm_storage_account",
-                resource_id=f"/subscriptions/{sub_id}/resourceGroups/rg-dev/providers/Microsoft.Storage/storageAccounts/devteststorage",
-                resource_name="devteststorage", region="eastus", account_id=sub_id,
-                config={
-                    "name": "devteststorage", "kind": "StorageV2",
-                    "https_only": False, "min_tls_version": "TLS1_0",
-                    "allow_blob_public_access": True,
-                    "network_default_action": "Allow",
-                    "encryption_services": {"blob": True, "file": False},
-                    "infrastructure_encryption_enabled": False,
-                },
+            sample(
+                "azurerm_storage_account", "rg-dev", "Microsoft.Storage/storageAccounts", "devteststorage",
+                kind="StorageV2", https_only=False, min_tls_version="TLS1_0", allow_blob_public_access=True,
+                network_default_action="Allow", encryption_services={"blob": True, "file": False},
+                infrastructure_encryption_enabled=False,
             ),
-            DiscoveredResource(
-                provider="azure", resource_type="azurerm_network_security_group",
-                resource_id=f"/subscriptions/{sub_id}/resourceGroups/rg-prod/providers/Microsoft.Network/networkSecurityGroups/nsg-web",
-                resource_name="nsg-web", region="eastus", account_id=sub_id,
-                config={
-                    "name": "nsg-web", "location": "eastus",
-                    "inbound_rules": [
-                        {"name": "AllowSSH", "priority": 100, "access": "Allow",
-                         "protocol": "Tcp", "source_address_prefix": "*", "destination_port_range": "22"},
-                    ],
-                    "allows_ssh_from_internet": True,
-                    "allows_rdp_from_internet": False,
-                },
+            sample(
+                "azurerm_network_security_group", "rg-prod", "Microsoft.Network/networkSecurityGroups", "nsg-web",
+                location="eastus",
+                inbound_rules=[{
+                    "name": "AllowSSH", "priority": 100, "access": "Allow", "protocol": "Tcp",
+                    "sources": ["*"], "ports": ["22"],
+                }],
             ),
-            DiscoveredResource(
-                provider="azure", resource_type="azurerm_key_vault",
-                resource_id=f"/subscriptions/{sub_id}/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod-app",
-                resource_name="kv-prod-app", region="eastus", account_id=sub_id,
-                config={
-                    "name": "kv-prod-app",
-                    "soft_delete_enabled": True, "purge_protection_enabled": False,
-                    "enable_rbac_authorization": True,
-                    "public_network_access": "Enabled",
-                    "network_acls_default_action": "Allow",
-                },
+            sample(
+                "azurerm_key_vault", "rg-prod", "Microsoft.KeyVault/vaults", "kv-prod-app",
+                soft_delete_enabled=True, purge_protection_enabled=False, enable_rbac_authorization=True,
+                public_network_access="Enabled", network_acls_default_action="Allow",
             ),
-            DiscoveredResource(
-                provider="azure", resource_type="azurerm_mssql_server",
-                resource_id=f"/subscriptions/{sub_id}/resourceGroups/rg-prod/providers/Microsoft.Sql/servers/sql-prod-main",
-                resource_name="sql-prod-main", region="eastus", account_id=sub_id,
-                config={
-                    "name": "sql-prod-main",
-                    "version": "12.0", "public_network_access": "Enabled",
-                    "minimal_tls_version": "1.0", "auditing_enabled": False,
-                },
+            sample(
+                "azurerm_mssql_server", "rg-prod", "Microsoft.Sql/servers", "sql-prod-main",
+                version="12.0", public_network_access="Enabled", minimal_tls_version="1.0", auditing_enabled=False,
+                firewall_rules=[{"name": "AllowAll", "start_ip": "0.0.0.0", "end_ip": "255.255.255.255"}],
             ),
         ]

@@ -50,8 +50,8 @@ Three levels are used:
 | AWS: connect without access keys, read an account, run the 44 rules | **Verified** | One account, four regions |
 | AWS: reading every enabled region in one assessment | Simulated only | |
 | AWS: the 5 fixes and their rollback | Simulated only | Checked against the AWS API definitions shipped with the AWS SDK, not yet applied to a real account |
-| Azure: connect a subscription and inventory it | Simulated only | There are no posture rules for Azure yet |
-| Google Cloud: connect a project and inventory it | Simulated only | There are no posture rules for Google Cloud yet |
+| Azure: connect a subscription, read it, run the 19 rules | Simulated only | Collectors are tested with the Azure SDK's own model classes; not yet run on a live subscription |
+| Google Cloud: connect a project, read it, run the 23 rules | Simulated only | Responses are checked against the API descriptions shipped with the Google client library; not yet run on a live project |
 
 ## AI agents
 

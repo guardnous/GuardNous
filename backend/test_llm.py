@@ -1,11 +1,12 @@
-import asyncio, json, os
+import asyncio
+import os
 os.environ["DATABASE_URL"] = os.environ.get("DATABASE_URL", "postgresql+asyncpg://guardnous:guardnous@postgres:5432/guardnous")
 
 async def test():
     from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
     from sqlalchemy.orm import sessionmaker
     from app.core.config import settings
-    from app.services.agents.config import resolve_llm_settings, get_org_config
+    from app.services.agents.config import resolve_llm_settings
     from app.services.agents.llm import LLMClient
     from app.services.agents.tools import TOOL_SCHEMAS
 
@@ -14,7 +15,7 @@ async def test():
 
     async with async_session() as db:
         # Check if there is any org config in DB
-        from sqlalchemy import select, text
+        from sqlalchemy import text
         rows = await db.execute(text("SELECT id, organization_id, provider, model, base_url, api_version, enabled FROM llm_configs LIMIT 5"))
         configs = rows.fetchall()
         print("DB LLM configs:", configs)

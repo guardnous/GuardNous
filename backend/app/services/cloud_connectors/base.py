@@ -82,6 +82,9 @@ class BaseCloudConnector(abc.ABC):
         self.credentials = credentials
         self.regions = regions or []
         self._client_cache: dict[str, Any] = {}
+        # Resource types whose listing failed during discover(). The sync keeps the
+        # resources it already has of these types instead of treating them as deleted.
+        self.failed_types: set[str] = set()
 
     @abc.abstractmethod
     async def discover(

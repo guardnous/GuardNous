@@ -20,7 +20,7 @@ from app.services.agents import cloud_skills
 from app.services.agents.tools import ToolContext
 from app.services.cloud_posture import remediation
 from app.services.cloud_posture.engine import DETECTED_BY, SCAN_TYPE, evaluate_organization
-from app.services.cloud_posture.rules import RULES
+from app.services.cloud_posture.rules import CIS_BENCHMARKS, RULES
 
 router = APIRouter()
 
@@ -94,12 +94,21 @@ async def posture(
     for f in findings:
         failing.setdefault(f.rule_id, []).append(f)
 
+    # One account's page lists its provider's rules. The overview lists the rules of every
+    # provider that is connected or was evaluated, and all rules when nothing is connected yet.
+    if selected:
+        providers = {selected.provider}
+    else:
+        providers = {a.provider for a in accounts} | {s.cloud_provider for s in scans} or set(CIS_BENCHMARKS)
     rules = []
     for rule in RULES:
+        if rule.provider not in providers:
+            continue
         tally = tallies.get(rule.id, Counter())
         rules.append({
-            "rule_id": rule.id, "title": rule.title, "severity": rule.severity, "category": rule.category,
-            "resource_type": rule.resource_type, "cis_aws_1_4": rule.cis or None, "remediation": rule.remediation,
+            "rule_id": rule.id, "provider": rule.provider, "title": rule.title, "severity": rule.severity,
+            "category": rule.category, "resource_type": rule.resource_type, "remediation": rule.remediation,
+            "cis": rule.cis or None, "cis_benchmark": CIS_BENCHMARKS[rule.provider][1] if rule.cis else None,
             "can_auto_fix": rule.id in remediation.ACTIONS,
             "failing": len(failing.get(rule.id, [])), "passing": tally["pass"], "not_checked": tally["unknown"],
             "resources": [

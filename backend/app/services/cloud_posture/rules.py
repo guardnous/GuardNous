@@ -1,11 +1,14 @@
-"""Posture rules for AWS resources.
+"""Posture rules: the shared rule model and the AWS rules.
+
+Azure rules are in ``rules_azure.py`` and Google Cloud rules in
+``rules_gcp.py``; ``RULES`` at the end of this module holds all three.
 
 A rule looks at one synced resource and returns the reason it fails, or
 ``None`` when it passes. A rule raises :class:`Unknown` when the setting it
 needs could not be read from the cloud, so that a missing read permission is
 reported as "not checked" and never as a finding.
 
-CIS numbers refer to the CIS AWS Foundations Benchmark v1.4.0 and were checked
+AWS CIS numbers refer to the CIS AWS Foundations Benchmark v1.4.0 and were checked
 against the control mapping AWS publishes for Security Hub
 (docs.aws.amazon.com/securityhub/latest/userguide/cis-aws-foundations-benchmark.html).
 A number is given only where the rule tests the same thing as the CIS
@@ -59,6 +62,32 @@ class Rule:
     check: Callable[[dict, Inventory], Optional[str]]
     remediation: str
     cis: str = ""
+
+    @property
+    def provider(self) -> str:
+        """"aws", "azure" or "gcp", taken from the rule ID (GN-AWS-…, GN-AZURE-…, GN-GCP-…)."""
+        return self.id.split("-")[1].lower()
+
+
+PROVIDER_NAMES = {"aws": "AWS", "azure": "Azure", "gcp": "Google Cloud"}
+# The benchmark version each provider's CIS numbers refer to: (finding metadata key, label).
+CIS_BENCHMARKS = {
+    "aws": ("cis_aws_1_4", "CIS AWS 1.4"),
+    "azure": ("cis_azure_2_0", "CIS Azure 2.0"),
+    "gcp": ("cis_gcp_2_0", "CIS GCP 2.0"),
+}
+
+
+def port_spec_covers(spec, port: int) -> bool:
+    """Whether a port specification as Azure and Google Cloud write it ("22", "20-25", "*") includes a port."""
+    text = str(spec).strip()
+    if text in ("*", ""):
+        return True
+    low, _, high = text.partition("-")
+    try:
+        return int(low) <= port <= int(high or low)
+    except ValueError:
+        return False
 
 
 def need(config: dict, key: str):
@@ -464,6 +493,12 @@ RULES: list[Rule] = [
          "Delete the record, or recreate the resource it points to under your control."),
 ]
 
+# Imported here because both modules use the rule model defined above.
+from app.services.cloud_posture.rules_azure import AZURE_RULES  # noqa: E402
+from app.services.cloud_posture.rules_gcp import GCP_RULES  # noqa: E402
+
+RULES += AZURE_RULES + GCP_RULES
+
 RULES_BY_TYPE: dict[str, list[Rule]] = {}
 for _rule in RULES:
     RULES_BY_TYPE.setdefault(_rule.resource_type, []).append(_rule)
@@ -488,7 +523,8 @@ def evaluate(resources: list[dict], now: Optional[datetime] = None) -> list[Resu
             try:
                 reason = rule.check(resource.get("config") or {}, inventory)
             except Unknown as exc:
-                results.append(Result(rule, resource, "unknown", f"'{exc}' could not be read from AWS."))
+                source = PROVIDER_NAMES.get(rule.provider, rule.provider)
+                results.append(Result(rule, resource, "unknown", f"'{exc}' could not be read from {source}."))
                 continue
             results.append(Result(rule, resource, "fail" if reason else "pass", reason or ""))
     return results

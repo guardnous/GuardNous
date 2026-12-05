@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) + [Semantic Ver
 
 ## [Unreleased]
 
+### Added
+- **Cloud posture for Azure and Google Cloud.** 19 Azure rules (`GN-AZURE-*`, 13 mapped to CIS Microsoft Azure Foundations v2.0.0) and 23 Google Cloud rules (`GN-GCP-*`, 18 mapped to CIS Google Cloud Platform Foundation v2.0), with the same finding lifecycle and "not checked" behaviour as the AWS rules. An account's page lists only its cloud's rules. The internet exposure view and the IAM, encryption and backup agent tools cover all three clouds. Tested against the Azure SDK's model classes and the Google API descriptions; not yet run on a live subscription or project.
+
+### Fixed
+- **Azure key vaults were never read.** The connector listed vaults with a call that returns no properties, failed on the first vault and recorded none.
+- **Azure storage "infrastructure encryption" always read as off.** It was read from the wrong place in the SDK object.
+- **Open ports written as a range were missed** on Azure network security groups and Google Cloud firewall rules (for example `20-25`, or a rule that lists several ranges). Azure rules are now read in priority order, so an earlier Deny is respected.
+- **A sync that could not list a resource type no longer deletes those resources**, which closed their findings as fixed. They are kept, and the account shows which types could not be read. For AWS this covers the collectors that report their failure; some older ones still return an empty list.
+- Azure SQL auditing that could not be read was recorded as "off". It is now reported as not checked.
+- Google Cloud instance listing read only the first page.
+- The exposure view on one cloud account's page listed public S3 buckets from the organization's other accounts.
+
+### Changed
+- `GET /cloud-posture` rule entries carry `provider`, `cis` and `cis_benchmark` in place of `cis_aws_1_4`. Azure and Google Cloud findings store their number under `cis_azure_2_0` and `cis_gcp_2_0`.
+- Google Cloud instance metadata: only the values of `block-project-ssh-keys`, `enable-oslogin` and `serial-port-enable` are stored. Other keys (startup scripts, SSH keys) are stored by name only.
+
 ### Removed
 - The `k8s/` manifests and the `setup/` scripts. Both were out of date and could not start the product (no encryption key, no migrations). Use `scripts/setup.sh` for Docker Compose. Kubernetes support with the Helm chart is planned for a future release; the chart is included as a preview.
 

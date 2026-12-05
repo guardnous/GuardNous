@@ -96,7 +96,7 @@ function AccountLink({ account }: { account: AccountRow }) {
           </>
         ) : (
           <p className={`flex-1 text-xs ${account.last_error ? "text-red-700 dark:text-red-300" : muted}`}>
-            {account.last_error || (account.provider === "aws" ? "Not checked yet — open to sync it" : "Posture rules exist for AWS only today")}
+            {account.last_error || "Not checked yet — open to sync it"}
           </p>
         )}
         <ChevronRight className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400" />

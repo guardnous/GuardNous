@@ -232,9 +232,10 @@ async def test_posture_api_lists_every_rule_with_live_counts(db_session, client,
 
     from app.services.cloud_posture.rules import RULES
 
-    assert len(body["rules"]) == len(RULES)
+    assert len(body["rules"]) == len([r for r in RULES if r.provider == "aws"])   # only AWS was evaluated
     first = body["rules"][0]                                                 # failing rules first, most severe first
-    assert (first["rule_id"], first["failing"], first["can_auto_fix"], first["cis_aws_1_4"]) == ("GN-AWS-S3-001", 1, True, "2.1.5")
+    assert (first["rule_id"], first["failing"], first["can_auto_fix"]) == ("GN-AWS-S3-001", 1, True)
+    assert (first["cis"], first["cis_benchmark"]) == ("2.1.5", "CIS AWS 1.4")
     assert first["resources"][0]["name"] == "reports"
     versioning = next(r for r in body["rules"] if r["rule_id"] == "GN-AWS-S3-002")
     assert (versioning["failing"], versioning["passing"]) == (0, 1)
@@ -243,6 +244,7 @@ async def test_posture_api_lists_every_rule_with_live_counts(db_session, client,
 
     empty = (await client.get("/api/v1/cloud-posture", headers=other_headers)).json()
     assert empty["open_findings"] == 0 and empty["evaluated"] == [] and empty["exposure"] is None
+    assert len(empty["rules"]) == len(RULES)                                 # nothing connected: every rule is listed
     assert all(r["failing"] == 0 and r["passing"] == 0 for r in empty["rules"])
 
     again = await client.post("/api/v1/cloud-posture/evaluate", headers=headers)

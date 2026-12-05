@@ -24,11 +24,12 @@ The source of truth is the code. If this file and the code disagree, the code is
   `analyze_kubernetes` and similar) work by **filtering and grouping the findings already
   in the database**. They do not probe endpoints or networks themselves. If no scanner
   has produced findings for that domain, they return little.
-- Eleven tools read **real resources synced from connected AWS accounts**: the five
+- Eleven tools read **real resources synced from connected cloud accounts**: the five
   cloud inventory tools, plus `scan_exposed_ports`, `audit_iam_permissions`,
   `check_encryption_posture`, `assess_backup_security`, `evaluate_waf_rules`,
   `investigate_dns` (Route 53 only) and `investigate_tls` (ACM certificates and load
-  balancers). Azure and GCP accounts can be connected, but posture rules exist for AWS only.
+  balancers). The inventory tools, exposure, IAM, encryption and backup tools cover AWS,
+  Azure and Google Cloud; the WAF, DNS and TLS tools are AWS only.
 - **Four tools have no data source yet** and say so instead of guessing. They return
   `data_source: not_connected`: `enrich_ioc` and `check_reputation` (no threat
   intelligence connector), `assess_endpoint_security` (no EDR connector) and

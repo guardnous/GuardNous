@@ -88,7 +88,17 @@ GuardNous reads the configuration of a connected AWS account and checks it again
 - **Per-account pages**: `/cloud-posture` groups accounts per cloud; each account has its own page.
 - **Its own pipeline**: a posture assessment shows "Reading the cloud account → Checking rules → Updating findings" with real timings, not the repository scan pipeline.
 
-Azure and Google Cloud accounts can be connected and their resources inventoried. Posture rules for them are not written yet.
+### ☁️ Cloud Posture (Azure and Google Cloud)
+
+Azure subscriptions and Google Cloud projects are read and checked the same way, with the same "not checked" behaviour and the same finding lifecycle. Each account's page lists only its own cloud's rules.
+
+- **Azure, 19 rules** (`GN-AZURE-*`): storage accounts (public blob access, plain HTTP, old TLS, open to all networks, infrastructure encryption), network security groups (SSH, RDP and database ports open to the internet, read in priority order so an earlier Deny counts), SQL servers (firewall open to every address, auditing, TLS, public network access), key vaults (soft delete and purge protection, access model, network access), unmanaged VM disks, service principals that own the subscription, and custom roles that allow every action. 13 are mapped to **CIS Microsoft Azure Foundations v2.0.0**.
+- **Google Cloud, 23 rules** (`GN-GCP-*`): Cloud Storage (public buckets from the bucket's own permissions, uniform access, versioning, logging), VPC firewall rules (SSH, RDP and database ports open to the internet, including port ranges), Cloud SQL (open to every address, SSL, public IP, backups, deletion protection), Compute Engine (default service account, full API access, IP forwarding, Shielded VM, public IP, serial console, project-wide SSH keys), and project permissions (service accounts with administrator roles, personal Gmail accounts, project-wide service account use, roles granted to everyone). 18 are mapped to **CIS Google Cloud Platform Foundation v2.0**.
+- **Not yet run on a live account.** The collectors are tested with the Azure SDK's own model classes and with the Google API descriptions shipped in the Google client library, so setting names are real. They have not been run against a live subscription or project yet. See [status](status.md).
+- **No automatic fixes.** The 5 fixes with rollback are for AWS.
+- **Connection uses a stored credential** (an Azure service principal secret, a Google service account key). The keyless connection is AWS only.
+
+If a resource type cannot be listed during a sync (for example a missing read permission), what was known about it is kept and the account shows which types could not be read. Its findings are not closed as fixed. This applies to all three clouds.
 
 ### 🔑 Connect AWS Without Access Keys
 

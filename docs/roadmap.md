@@ -18,6 +18,8 @@
 | Universal SARIF Import (100+ scanners) | ✅ |
 | **Cloud Posture** | |
 | AWS posture rules (44 rules, 19 mapped to CIS AWS Foundations v1.4.0) | ✅ |
+| Azure posture rules (19 rules, 13 mapped to CIS Azure Foundations v2.0.0) | ✅ built, not yet run on a live subscription |
+| Google Cloud posture rules (23 rules, 18 mapped to CIS GCP Foundation v2.0) | ✅ built, not yet run on a live project |
 | Keyless AWS connection (OIDC federation + CloudFormation stack) | ✅ |
 | Cloud fixes with second-person approval and rollback (5 AWS fixes) | ✅ |
 | Per-account posture pages, internet exposure view | ✅ |
@@ -82,7 +84,7 @@
 | Knowledge Base (20 curated security articles) | ✅ |
 | **Coming Next** | |
 | Kubernetes Manifest Scanning | 🔜 Next |
-| Cloud posture rules for Azure and GCP (accounts connect today; rules exist for AWS only) | 🔜 Planned |
+| Azure and Google Cloud posture verified on live accounts; keyless connection and fixes for them | 🔜 Planned |
 | Teams notification channel | 🔜 Planned |
 | Editing prompt templates from the UI or API | 🔜 Planned |
 | Scored evaluation of the Triage Agent (`make eval-triage`, results in `docs/evals/triage.md`) | ✅ |

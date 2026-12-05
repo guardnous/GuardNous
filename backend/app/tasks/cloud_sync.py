@@ -42,21 +42,28 @@ def _persist_resources_sync(
     session: Session,
     account: CloudAccount,
     discovered: list[DiscoveredResource],
+    failed_types: set[str] | None = None,
 ) -> dict:
-    """Upsert discovered resources into cloud_resources table (sync version)."""
+    """Upsert discovered resources into cloud_resources table (sync version).
+
+    ``failed_types`` are resource types the connector could not list this time.
+    Their stored resources are kept: not seeing them says nothing about whether
+    they still exist, and removing them would close their findings as fixed.
+    """
     now = datetime.now(timezone.utc)
     org_id = account.organization_id
     stats = {"created": 0, "updated": 0, "removed": 0, "drift": 0}
 
     # Get existing resources for this account
     existing_rows = session.execute(
-        select(CloudResource.resource_id, CloudResource.config_hash).where(
+        select(CloudResource.resource_id, CloudResource.config_hash, CloudResource.resource_type).where(
             CloudResource.organization_id == org_id,
             CloudResource.provider == account.provider,
             CloudResource.account_id == account.account_identifier,
         )
     ).all()
     existing_map = {r.resource_id: r.config_hash for r in existing_rows}
+    unlisted = {r.resource_id for r in existing_rows if r.resource_type in (failed_types or set())}
 
     discovered_ids = set()
 
@@ -104,16 +111,8 @@ def _persist_resources_sync(
                 row.last_synced = now
 
     # Remove stale
-    stale_ids = set(existing_map.keys()) - discovered_ids
+    stale_ids = set(existing_map.keys()) - discovered_ids - unlisted
     if stale_ids:
-        for stale_id in stale_ids:
-            session.execute(
-                select(CloudResource).where(
-                    CloudResource.organization_id == org_id,
-                    CloudResource.provider == account.provider,
-                    CloudResource.resource_id == stale_id,
-                )
-            )
         from sqlalchemy import delete as sql_delete
         session.execute(
             sql_delete(CloudResource).where(
@@ -133,9 +132,10 @@ def _discovery_stage(started, finished, resources: int, connector) -> dict:
     from app.services.cloud_connectors.aws_connector import DEFAULT_AWS_REGIONS
     from app.services.cloud_posture.engine import discovery_stage
 
+    if connector.PROVIDER != "aws":       # one subscription or project, read as a whole
+        return discovery_stage(started, finished, resources, [], provider=connector.PROVIDER)
     regions = list(
-        getattr(connector, "scanned_regions", None) or getattr(connector, "regions", None)
-        or (DEFAULT_AWS_REGIONS if connector.PROVIDER == "aws" else [])
+        getattr(connector, "scanned_regions", None) or getattr(connector, "regions", None) or DEFAULT_AWS_REGIONS
     )
     return discovery_stage(started, finished, resources, regions)
 
@@ -192,13 +192,17 @@ def sync_cloud_account(self, account_id: int):
             discovered = _run_discovery_sync(connector, effective_types)
             discovery_finished = datetime.now(timezone.utc)
 
-            stats = _persist_resources_sync(session, account, discovered)
+            failed_types = set(getattr(connector, "failed_types", None) or ())
+            stats = _persist_resources_sync(session, account, discovered, failed_types)
 
             # Update account
             account.status = "connected"
             account.last_synced_at = datetime.now(timezone.utc)
             account.resources_count = len(discovered)
-            account.last_error = None
+            account.last_error = (
+                f"Could not read these resource types in the last sync: {', '.join(sorted(failed_types))}. "
+                "What was known about them before was kept."
+            ) if failed_types else None
 
             session.commit()
 
@@ -207,6 +211,7 @@ def sync_cloud_account(self, account_id: int):
                 "account_name": account.name,
                 "provider": account.provider,
                 "resources_discovered": len(discovered),
+                "not_listed": sorted(failed_types),
                 **stats,
             }
             summary["posture"] = _evaluate_posture(
