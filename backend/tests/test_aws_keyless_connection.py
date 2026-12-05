@@ -2,7 +2,7 @@
 import json
 
 import pytest
-from jose import jwt
+import jwt
 from sqlalchemy import select
 
 from app.core.config import settings
@@ -40,7 +40,8 @@ async def test_tokens_verify_against_the_published_keys_and_the_private_key_is_e
     assert len(published["keys"]) == 1 and set(published["keys"][0]) == {"kty", "use", "alg", "kid", "n", "e"}   # public parts only
     header = jwt.get_unverified_header(token)
     assert header["alg"] == "RS256" and header["kid"] == published["keys"][0]["kid"]
-    claims = jwt.decode(token, published["keys"][0], algorithms=["RS256"], audience="sts.amazonaws.com", issuer=ISSUER)
+    public_key = jwt.PyJWK(published["keys"][0]).key
+    claims = jwt.decode(token, public_key, algorithms=["RS256"], audience="sts.amazonaws.com", issuer=ISSUER)
     assert claims["sub"] == "guardnous:org:1:aws:111122223333:abc"
     assert 0 < claims["exp"] - claims["iat"] <= 300
 
@@ -179,7 +180,7 @@ async def test_verify_exchanges_a_signed_token_for_temporary_credentials(db_sess
     service, method, kwargs = model.calls[0]
     assert (service, method) == ("sts", "assume_role_with_web_identity")
     assert kwargs["RoleArn"] == setup["role_arn"] and kwargs["DurationSeconds"] == 3600
-    claims = jwt.get_unverified_claims(kwargs["WebIdentityToken"])
+    claims = jwt.decode(kwargs["WebIdentityToken"], options={"verify_signature": False})
     assert (claims["iss"], claims["sub"], claims["aud"]) == (ISSUER, setup["subject"], "sts.amazonaws.com")
     from botocore import UNSIGNED
 

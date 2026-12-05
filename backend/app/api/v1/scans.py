@@ -186,7 +186,7 @@ async def get_scan(
 @router.get("/{scan_id}/export")
 async def export_scan(
     scan_id: int,
-    format: str = Query("pdf", regex="^(pdf|csv|json|html)$"),
+    format: str = Query("pdf", pattern="^(pdf|csv|json|html)$"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission("scans", "read")),
 ):
@@ -372,7 +372,7 @@ async def stream_scan_logs(
     db: AsyncSession = Depends(get_db),
 ):
     """SSE endpoint streaming real-time scan logs from Redis pub/sub."""
-    from jose import JWTError
+    from jwt import InvalidTokenError
     # SSE doesn't support Authorization header, so accept token via query param
     jwt_token = token
     if not jwt_token:
@@ -385,7 +385,7 @@ async def stream_scan_logs(
     try:
         from app.core.security import decode_access_token
         user_id = decode_access_token(jwt_token)["sub"]
-    except JWTError:
+    except InvalidTokenError:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
 
     user_result = await db.execute(select(User).where(User.id == int(user_id)))

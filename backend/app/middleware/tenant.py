@@ -6,7 +6,7 @@ import logging
 from typing import Optional
 
 from fastapi import Request
-from jose import JWTError
+from jwt import InvalidTokenError
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
 
@@ -86,5 +86,5 @@ class TenantIsolationMiddleware(BaseHTTPMiddleware):
 
         try:
             return decode_access_token(token)
-        except JWTError:
+        except InvalidTokenError:
             return None

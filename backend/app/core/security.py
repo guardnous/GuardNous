@@ -4,7 +4,8 @@ import json
 import secrets
 import io
 import base64
-from jose import JWTError, jwt
+import jwt
+from jwt import InvalidTokenError
 from passlib.context import CryptContext
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
@@ -89,7 +90,7 @@ def decode_mfa_token(token: str) -> int:
         if uid is None:
             raise ValueError("No sub")
         return int(uid)
-    except (JWTError, ValueError):
+    except (InvalidTokenError, ValueError):
         raise HTTPException(status_code=401, detail="Invalid or expired MFA token")
 
 
@@ -113,7 +114,7 @@ def decode_email_verification_token(token: str) -> int:
         if uid is None:
             raise ValueError("No sub")
         return int(uid)
-    except (JWTError, ValueError):
+    except (InvalidTokenError, ValueError):
         raise HTTPException(status_code=400, detail="Invalid or expired verification link")
 
 
@@ -137,7 +138,7 @@ def decode_password_reset_token(token: str) -> int:
         if uid is None:
             raise ValueError("No sub")
         return int(uid)
-    except (JWTError, ValueError):
+    except (InvalidTokenError, ValueError):
         raise HTTPException(status_code=400, detail="Invalid or expired reset link")
 
 
@@ -150,16 +151,16 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
 
 
 def decode_access_token(token: str) -> dict:
-    """Decode a session token. Raises JWTError for anything that is not an access token.
+    """Decode a session token. Raises InvalidTokenError for anything that is not an access token.
 
     MFA, password-reset and email-verification tokens are signed with the same key,
     so the token type must be checked or they would work as session tokens.
     """
     payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
     if payload.get("type") != ACCESS_TOKEN_TYPE or payload.get("purpose"):
-        raise JWTError("Not an access token")
+        raise InvalidTokenError("Not an access token")
     if payload.get("sub") is None:
-        raise JWTError("Missing subject")
+        raise InvalidTokenError("Missing subject")
     return payload
 
 
@@ -177,7 +178,7 @@ async def get_current_user(
     try:
         payload = decode_access_token(token)
         user_id: str = payload["sub"]
-    except JWTError:
+    except InvalidTokenError:
         raise credentials_exception
 
     result = await db.execute(select(User).where(User.id == int(user_id)))

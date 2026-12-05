@@ -186,7 +186,7 @@ async def view_report(
 @router.get("/{report_id}/download")
 async def download_report(
     report_id: int,
-    format: str = Query("json", regex="^(html|json|pdf|csv)$"),
+    format: str = Query("json", pattern="^(html|json|pdf|csv)$"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission("reports", "read")),
 ):

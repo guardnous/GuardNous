@@ -21,7 +21,7 @@ class TestTokenTypes:
 
     @pytest.mark.asyncio
     async def test_untyped_token_is_rejected(self, client):
-        from jose import jwt
+        import jwt
         from app.core.config import settings
 
         user = await register_user(client)

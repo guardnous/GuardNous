@@ -3,7 +3,7 @@ import hashlib
 import hmac
 import time
 import httpx
-from jose import jwt as jose_jwt
+import jwt
 from app.core.config import settings
 from app.core.encryption import encrypt_token, decrypt_token
 
@@ -44,7 +44,7 @@ class GitHubService:
             "exp": now + (10 * 60),  # 10-minute max lifetime
             "iss": settings.GITHUB_APP_ID,
         }
-        return jose_jwt.encode(payload, private_key, algorithm="RS256")
+        return jwt.encode(payload, private_key, algorithm="RS256")
 
     @staticmethod
     def get_app_install_url(state: str = "") -> str:

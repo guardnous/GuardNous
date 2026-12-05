@@ -171,7 +171,7 @@ The same picture in more detail, followed by the main flows, the data model and 
 | Backend | Python 3.12, FastAPI, SQLAlchemy 2.0 (async), Pydantic v2, Celery 5.3 |
 | Database | PostgreSQL 16 (50+ models, 33 migrations, rows isolated by tenant and organization) |
 | Cache / Broker | Redis 7 (cache, Celery broker, agent state machine, cross-turn context, audit trail, agent bus queues) |
-| Auth | JWT (python-jose + bcrypt), TOTP 2FA (pyotp + qrcode), JWT email verification, password reset tokens, Fernet encryption for VCS tokens |
+| Auth | JWT (PyJWT + bcrypt), TOTP 2FA (pyotp + qrcode), JWT email verification, password reset tokens, Fernet encryption for VCS tokens |
 | AI / Agents | **Native agentic framework** (20 agents, 72 tools, durable runs with approvals, supervisor, DAG executor, agent bus, delegate protocol) — zero vendor dependencies |
 | Cloud | AWS posture rules and fixes (boto3), keyless connection through a built-in OIDC issuer; Azure and Google Cloud inventory |
 | LLM Providers | OpenAI, Azure OpenAI, Azure Foundry (Anthropic via Azure), Anthropic native, Ollama (local), Mock (no API key needed) |

@@ -120,7 +120,7 @@ def discovery() -> dict:
 
 def mint_token(subject: str, audience: str) -> str:
     """A token valid for five minutes that says "this is GuardNous acting as <subject>"."""
-    from jose import jwt
+    import jwt
 
     from app.core.encryption import decrypt_token
 

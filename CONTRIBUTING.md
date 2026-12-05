@@ -245,7 +245,7 @@ chore: update FastAPI to 0.110
 | `reportlab` | Branded PDF report generation |
 | `croniter` | Cron expression evaluation for scan schedules |
 | `aiosmtplib` | Async SMTP email delivery |
-| `python-jose[cryptography]` | JWT authentication, OIDC token signing |
+| `PyJWT[crypto]` | JWT authentication, OIDC token signing |
 | `boto3` and the Azure / Google SDKs (`requirements-cloud.txt`) | Cloud account sync, posture and fixes |
 | `pypdf` | Text extraction from PDFs attached in chat |
 | `tesseract` (system program) | Reads the text in attached images and scanned PDFs. Installed in the backend image; optional for local runs (images are refused with a clear message without it) |

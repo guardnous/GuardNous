@@ -201,12 +201,12 @@ async def stream_logs(
     """
     if not token:
         raise HTTPException(status_code=401, detail="Token required")
-    from jose import JWTError
+    from jwt import InvalidTokenError
     from app.core.security import decode_access_token
     from app.core.rbac import get_user_permissions, is_superuser
     try:
         payload = decode_access_token(token)
-    except JWTError:
+    except InvalidTokenError:
         raise HTTPException(status_code=401, detail="Invalid token")
 
     stream_user = (await db.execute(select(User).where(User.id == int(payload["sub"])))).scalar_one_or_none()

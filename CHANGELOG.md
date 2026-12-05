@@ -25,6 +25,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) + [Semantic Ver
 - The `k8s/` manifests and the `setup/` scripts. Both were out of date and could not start the product (no encryption key, no migrations). Use `scripts/setup.sh` for Docker Compose. Kubernetes support with the Helm chart is planned for a future release; the chart is included as a preview.
 
 ### Security
+- **Dependencies with known vulnerabilities updated.** Backend: FastAPI 0.165 with Starlette 1.10, python-multipart 0.0.34, PyJWT 2.15, Pillow 13, cryptography 51, urllib3 2.8, pypdf 7, requests 2.34, and pytest 9 for development. Frontend: Next.js 15.5.29 with React 19, axios 1.22, PostCSS 8.5.34 (also forced for the copy Next.js bundles), ESLint 9. `pip-audit` and `npm audit` report no known vulnerabilities for either lock file.
+- **`python-jose` removed.** It has an unfixed token-forgery advisory, and so does its `ecdsa` dependency. Session, MFA, password-reset and e-mail tokens, the GitHub App token and the OIDC issuer token are now signed and checked with PyJWT. Existing sessions stay valid.
 - **Organization settings need permission.** Changing organization settings, the e-mail server, the AI provider and its key, or notification settings now needs `settings:update`; reading the e-mail and notification settings needs `settings:read`; finishing setup needs `settings:manage`. Before, any signed-in user could do all of these.
 - **Knowledge base needs permission.** Reading needs `agents:read`, writing `agents:update`, deleting and seeding `agents:manage`.
 - **No default administrator password.** The first administrator gets `INITIAL_ADMIN_PASSWORD`, or a random password written once to the API log. The old fixed password is removed from the code, scripts and tests.

@@ -474,7 +474,7 @@ async def _fetch_vcs_user_info(provider: str, access_token: str) -> dict:
 
 @router.get("/oauth/{provider}/authorize", response_model=OAuthAuthorizeResponse)
 async def oauth_authorize(
-    provider: str = Path(..., regex="^(github|gitlab|bitbucket|azure_devops)$"),
+    provider: str = Path(..., pattern="^(github|gitlab|bitbucket|azure_devops)$"),
     current_user: User = Depends(require_permission("integrations", "read")),
 ):
     """Generate OAuth authorization URL for the given VCS provider."""
@@ -523,7 +523,7 @@ async def oauth_authorize(
 @router.post("/oauth/{provider}/callback", response_model=IntegrationResponse)
 async def oauth_callback(
     data: OAuthCallbackData,
-    provider: str = Path(..., regex="^(github|gitlab|bitbucket|azure_devops)$"),
+    provider: str = Path(..., pattern="^(github|gitlab|bitbucket|azure_devops)$"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission("integrations", "create")),
 ):
