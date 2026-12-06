@@ -169,6 +169,24 @@ Finding → agent prepares the fix (file + diff)
 
 Runs in **mock mode** by default, with no API key, for development. Mock mode answers from the same tools but cannot run agent tasks that need a model's judgement; connect an LLM for those.
 
+### ✅ Change Approvals: a gate for other AI agents' pull requests
+
+Agent Runs gate what GuardNous's own agents do. Change Approvals (`/change-approvals`) gate what **other** coding agents do: a pull request written by GitHub Copilot, Claude Code, Cursor, Devin, OpenAI Codex, Jules or any bot waits for a person before it can merge.
+
+- **Who wrote it.** GuardNous reads the account that opened the pull request, commit authors and `Co-authored-by` trailers, the signature agents leave in the description, and the branch name. The evidence is listed on the change. Any bot account is gated, including ones GuardNous has no name for.
+- **How much approval.** Rules match file paths. Documentation and tests pass with no approval, application code needs one approver, and infrastructure, pipelines, deployment files and access files need two different people. The strictest file decides. The rules are editable per organization.
+- **The exact change.** The approver sees the files and the diff of one commit. An approval belongs to that commit: when the agent pushes again, the check goes back to pending and earlier approvals no longer count. A decision is refused if GitHub has commits GuardNous has not shown.
+- **Fails closed.** A change too large to show in full needs two approvers. A file moved out of a protected folder keeps that folder's tier. A pull request that was gated stays gated if its history is rewritten without the agent's marks.
+- **Recorded.** Every decision and every policy change is in the audit log with who, when and which commit.
+
+What to know before relying on it:
+
+- **GitHub only**, on repositories connected to GuardNous with their webhook.
+- **GitHub blocks the merge only if you tell it to.** GuardNous reports the status check `GuardNous / change approval`. Add it as a required check in the branch protection rule (or ruleset) of the target branch. Without that, the check is visible but a pull request can still be merged; GuardNous then marks the change "merged without approval".
+- **Detection relies on what the agent says about itself.** An agent that pushes with a person's credentials and leaves no trailer, signature or branch name looks like that person. To cover that case, set the policy to gate all pull requests.
+- **Approvers are GuardNous users** with `agents:manage`. GuardNous does not know which GitHub account belongs to which user, so it cannot stop the person who started the agent from approving its change; the two-approver tier is the control for that.
+- Tested with a simulated GitHub. Not yet run against a live repository.
+
 ### 🔄 VCS Integration & Webhook Scanning
 
 | Provider | OAuth | Webhooks | PR Comments | Commit Status |

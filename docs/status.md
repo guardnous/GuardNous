@@ -59,6 +59,7 @@ Three levels are used:
 |---|---|---|
 | Chat on live data, file attachments, PDF export | **Verified** | With Azure AI Foundry |
 | Agent runs with approval | **Verified** | A fix pull request was proposed, approved by a second person and opened |
+| Change approvals for pull requests written by other AI agents | Simulated only | Not yet run against a live GitHub repository |
 | Triage Agent: proposing decisions for a list of findings | **Verified** | Lists of 12 and 394 findings were proposed. See the [evaluation](evals/triage.md) |
 | Triage Agent: starting by itself after an assessment | Simulated only | |
 | Posting to Slack after approval | Simulated only | |

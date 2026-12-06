@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) + [Semantic Ver
 ## [Unreleased]
 
 ### Added
+- **Change Approvals.** Pull requests on connected GitHub repositories that were written by an AI coding agent or a bot wait for a person at `/change-approvals`. Path rules decide whether a change needs no approval, one approver or two; the approver sees the exact diff; an approval covers one commit and new commits need a new one. GuardNous reports the status check `GuardNous / change approval`, which blocks the merge when branch protection requires it. Switched off until an administrator turns it on. Tested with a simulated GitHub only.
 - **Cloud posture for Azure and Google Cloud.** 19 Azure rules (`GN-AZURE-*`, 13 mapped to CIS Microsoft Azure Foundations v2.0.0) and 23 Google Cloud rules (`GN-GCP-*`, 18 mapped to CIS Google Cloud Platform Foundation v2.0), with the same finding lifecycle and "not checked" behaviour as the AWS rules. An account's page lists only its cloud's rules. The internet exposure view and the IAM, encryption and backup agent tools cover all three clouds. Tested against the Azure SDK's model classes and the Google API descriptions; not yet run on a live subscription or project.
 
 ### Fixed

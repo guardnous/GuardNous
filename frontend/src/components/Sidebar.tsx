@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
   GitBranch,
+  GitPullRequest,
   Play,
   FileText,
   AlertTriangle,
@@ -74,6 +75,7 @@ const navSections = [
     items: [
       { href: "/agents", label: "AI Copilot", icon: Bot },
       { href: "/agent-runs", label: "Agent Runs", icon: ListChecks },
+      { href: "/change-approvals", label: "Change Approvals", icon: GitPullRequest },
       { href: "/plugins", label: "Plugins", icon: Puzzle },
       { href: "/settings", label: "Settings", icon: Settings },
     ],

@@ -206,6 +206,24 @@ def _check_repo_enabled(integration: Integration, repo_full_name: str) -> bool:
     return repo_full_name in enabled
 
 
+async def _gate_pull_request(db: AsyncSession, org_id: int, integration: Integration, repo: str, pull_request: dict) -> str:
+    """Put the pull request under the change approval gate. Returns a note for the webhook reply.
+
+    A failure here is logged and reported in the reply; it does not stop the scan.
+    """
+    from app.services.change_gate import service as change_gate
+
+    try:
+        github = await change_gate.github_for(integration)
+        result = await change_gate.evaluate_pull_request(db, org_id, integration, repo, pull_request, github)
+        return f"Change approval: {result['message']}"
+    except Exception as exc:  # noqa: BLE001 - GitHub unreachable, token rejected
+        await db.rollback()
+        await db.refresh(integration)             # a rollback expires it, and the scan below reads it
+        logger.exception("Change approval failed for %s#%s", repo, pull_request.get("number"))
+        return f"Change approval could not be evaluated ({type(exc).__name__})."
+
+
 # ── GitHub Webhook ───────────────────────────────────────────────────────────
 
 @router.post("/github/{org_id}", response_model=WebhookResponse)
@@ -240,16 +258,21 @@ async def github_webhook(
     if not _check_repo_enabled(integration, repo_full_name):
         return WebhookResponse(message=f"Repository {repo_full_name} not enabled")
 
+    # Change approvals run on every pull request event, whether or not scanning is on.
+    gate_note = ""
+    if x_github_event == "pull_request" and payload.get("pull_request"):
+        gate_note = await _gate_pull_request(db, org_id, integration, repo_full_name, payload["pull_request"])
+
     if x_github_event == "push" and not integration.scan_on_push:
         return WebhookResponse(message="Push scanning disabled")
     if x_github_event == "pull_request" and not integration.scan_on_pr:
-        return WebhookResponse(message="PR scanning disabled")
+        return WebhookResponse(message=f"PR scanning disabled. {gate_note}".strip())
 
     pr_number = None
     if x_github_event == "pull_request":
         action = payload.get("action", "")
         if action not in ("opened", "synchronize", "reopened"):
-            return WebhookResponse(message=f"PR action {action} ignored")
+            return WebhookResponse(message=f"PR action {action} not scanned. {gate_note}".strip())
         pr_number = payload.get("number")
 
     if x_github_event == "push":

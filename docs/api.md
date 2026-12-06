@@ -74,6 +74,12 @@ Full interactive docs at `/docs` (Swagger) and `/redoc` when the server is runni
 | `GET` | `/api/v1/agents/approvals` | Actions waiting for a decision |
 | `POST` | `/api/v1/agents/approvals/{id}/decision` | Approve or reject an action |
 | `GET` | `/api/v1/agents/usage` | Token usage of agent runs |
+| **Change Approvals** | | |
+| `GET` · `PUT` | `/api/v1/change-gate/policy` | Read or change which pull requests are gated and the path rules |
+| `POST` | `/api/v1/change-gate/policy/reset` | Put the built-in rules back |
+| `GET` | `/api/v1/change-gate/changes` · `/changes/{id}` | Gated pull requests; one with its evidence, files, diff and decisions |
+| `POST` | `/api/v1/change-gate/changes/{id}/decision` | Approve or reject the commits shown |
+| `POST` | `/api/v1/change-gate/check` | Read one pull request from GitHub now and put it under the gate |
 | **Cloud Accounts & Posture** | | |
 | `POST` | `/api/v1/cloud-accounts/aws/federated` | Start a keyless AWS connection for an account ID |
 | `GET` | `/api/v1/cloud-accounts/{id}/aws-template` | CloudFormation template for that connection |

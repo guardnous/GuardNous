@@ -451,6 +451,55 @@ export async function getAgentUsage() {
   return data;
 }
 
+/* ── Change approvals ── */
+export interface ChangeGateRule {
+  name: string;
+  tier: string;
+  paths: string[];
+}
+
+export interface ChangeGatePolicyInput {
+  enabled: boolean;
+  scope: string;
+  default_tier: string;
+  rules: ChangeGateRule[];
+}
+
+export async function getChangeGatePolicy() {
+  const { data } = await api.get("/change-gate/policy");
+  return data;
+}
+
+export async function saveChangeGatePolicy(body: ChangeGatePolicyInput) {
+  const { data } = await api.put("/change-gate/policy", body);
+  return data;
+}
+
+export async function resetChangeGateRules() {
+  const { data } = await api.post("/change-gate/policy/reset");
+  return data;
+}
+
+export async function getGatedChanges(status = "pending") {
+  const { data } = await api.get("/change-gate/changes", { params: { status } });
+  return data;
+}
+
+export async function getGatedChange(id: number) {
+  const { data } = await api.get(`/change-gate/changes/${id}`);
+  return data;
+}
+
+export async function decideGatedChange(id: number, body: { approve: boolean; note?: string }) {
+  const { data } = await api.post(`/change-gate/changes/${id}/decision`, body);
+  return data;
+}
+
+export async function checkPullRequest(body: { repository: string; pr_number: number }) {
+  const { data } = await api.post("/change-gate/check", body);
+  return data;
+}
+
 /* ── Agents ── */
 export async function getAgentStatus() {
   const { data } = await api.get("/agents/status");

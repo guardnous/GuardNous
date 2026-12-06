@@ -32,6 +32,7 @@
 | Agent Runs (durable background tasks, stored steps, token budgets) | ✅ |
 | Human approval for every agent action (exact change shown) | ✅ |
 | Fix pull requests with diff preview (GitHub, GitLab, Bitbucket Cloud, Azure DevOps) | ✅ |
+| Change Approvals: pull requests written by other AI agents wait for a person (GitHub) | ✅ built, not yet run on a live repository |
 | Chat attachments: images and scanned PDFs (text read with OCR), secrets hidden on upload | ✅ |
 | AWS posture across every enabled region, regions read in parallel | ✅ |
 | Slack messages from agents (approved text) | ✅ |

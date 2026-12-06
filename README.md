@@ -40,7 +40,9 @@ and every action an agent takes is recorded and needs a person's approval. It do
    those rules are tested against the cloud SDKs but have not yet been run on a live account.
 3. **AI agents that act, with approval.** 20 agents with 72 tools answer questions from your real
    data, open fix pull requests, post to Slack and fix cloud misconfigurations. Anything that
-   changes something stops and waits for a person to approve the exact change.
+   changes something stops and waits for a person to approve the exact change. The same gate
+   covers other agents: a pull request written by Copilot, Claude Code, Cursor or any bot waits
+   for one or two people, depending on the files it touches (built, not yet run on a live repository).
 
 > **Not another scanner.** GuardNous does not re-invent static analysis. It unifies the results,
 > adds cloud posture and an agent layer, and wraps them in team workflow: roles and permissions,

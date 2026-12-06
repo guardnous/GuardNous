@@ -20,6 +20,7 @@ from app.models.notification import Notification
 from app.models.governance import ComplianceFramework, ComplianceControl, SecurityPolicy, PolicyViolation, RiskException
 from app.models.cloud_resource import CloudResource, Assessment, AssessmentResult, CloudChange
 from app.models.oidc import OidcSigningKey
+from app.models.change_gate import ChangeGatePolicy, GatedChange, GatedChangeDecision  # noqa: F401
 from app.models.org_settings import OrgSettings
 from app.models.app_log import AppLog
 from app.models.knowledge_base import KnowledgeEntry

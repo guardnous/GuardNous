@@ -208,6 +208,21 @@ POST /agents/runs  →  queued → running ────────────�
 
 API: `POST/GET /api/v1/agents/runs`, `GET /agents/runs/{id}`, `POST /agents/runs/{id}/cancel`, `GET /agents/approvals`, `POST /agents/approvals/{id}/decision`, `GET /agents/usage`.
 
+## Change Approvals (`services/change_gate/`)
+
+The same gate for agents GuardNous does not run. A pull request on a connected GitHub repository that was written by a coding agent or a bot waits for a person.
+
+| Module | What it does |
+|--------|--------------|
+| `detect.py` | Classifies the author as `agent`, `automation` or `human` from the opening account, commit authors and co-author trailers, the description and the branch name. An unknown bot is `automation`, never dropped |
+| `policy.py` | Path rules to a tier: `auto` (0 approvals), `review` (1), `two_person` (2). The strictest file decides |
+| `service.py` | Stores the change, sets the commit status `GuardNous / change approval`, records decisions |
+
+- An approval belongs to one commit. New commits reset the status to pending.
+- A decision is refused when GitHub's head commit differs from the one shown.
+- GitHub blocks the merge only when branch protection requires the status check.
+- Entry points: the GitHub `pull_request` webhook and `POST /api/v1/change-gate/check`. Deciding needs `agents:manage`.
+
 ## Chat Files and Answer Style
 
 - **Attachments** (`attachments.py`): `POST /agents/chat/files` extracts text from PDF, `.docx`, `.xlsx`, CSV, JSON, text files and images (15 MB, 60,000 characters per file, 5 files per message) and stores only the text, with secrets replaced by a marker. Images and scanned PDFs are read with the local `tesseract` program (installed in the backend image); only the text in a picture is read. The text goes to the model in its own turn, marked as material and not instructions. The newest attachments keep their place in context; older ones drop out first.

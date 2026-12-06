@@ -14,6 +14,7 @@ from app.api.v1 import (
     service_accounts,
     sbom,
     cloud_accounts,
+    change_gate,
     cloud_posture,
 )
 
@@ -85,3 +86,4 @@ router.include_router(sbom.router, prefix="/sbom", tags=["SBOM"])
 # ─── Cloud Accounts (real cloud connector integration) ───
 router.include_router(cloud_accounts.router, prefix="/cloud-accounts", tags=["Cloud Accounts"])
 router.include_router(cloud_posture.router, prefix="/cloud-posture", tags=["Cloud Posture"])
+router.include_router(change_gate.router, prefix="/change-gate", tags=["Change Approvals"])

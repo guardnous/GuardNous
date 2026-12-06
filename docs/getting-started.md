@@ -65,6 +65,7 @@ Docker Compose is the supported way to run GuardNous today. A Helm chart and the
 | `/cloud-posture` | Cloud Posture | Accounts grouped per cloud; each account opens its own findings, exposure and rules page |
 | `/agents` | AI Copilot | Chat on live data, file attachments, PDF export |
 | `/agent-runs` | Agent Runs | Background agent tasks, step-by-step log, approvals, token usage |
+| `/change-approvals` | Change Approvals | Pull requests written by AI agents, waiting for a person; the approval policy |
 | `/plugins` | Plugins | Enable/disable scanner adapters |
 | `/iam` | IAM | Rule-based IAM posture from synced cloud accounts (AWS users/roles, Azure role assignments, GCP bindings) |
 | `/settings` | Settings | Tenant and profile configuration |
