@@ -750,12 +750,36 @@ async def get_integration_status(
     return integration
 
 
+_PROVIDER_NAMES = {"github": "GitHub", "gitlab": "GitLab", "bitbucket": "Bitbucket", "azure_devops": "Azure DevOps"}
+
+
 @router.get("/repos", response_model=list[RepositoryInfo])
 async def list_repos(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission("integrations", "read")),
 ):
-    """List repositories from connected VCS."""
+    """List repositories from connected VCS.
+
+    A credential the provider no longer accepts is reported as 409 with what to
+    do about it, so the page can offer to replace the token.
+    """
+    try:
+        return await _read_repos(db, current_user)
+    except httpx.HTTPStatusError as exc:
+        code = exc.response.status_code
+        provider = next((name for key, name in _PROVIDER_NAMES.items() if key.split("_")[0] in str(exc.request.url)), "The provider")
+        if code in (401, 403):
+            raise HTTPException(
+                status_code=409,
+                detail=f"{provider} no longer accepts the stored token (HTTP {code}): it expired, was revoked, or lacks "
+                       "access to list repositories. Update the token to continue.",
+            )
+        raise HTTPException(status_code=502, detail=f"{provider} returned HTTP {code} when listing repositories.")
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"The provider could not be reached ({type(exc).__name__}).")
+
+
+async def _read_repos(db: AsyncSession, current_user: User):
     result = await db.execute(
         select(Integration).where(
             Integration.organization_id == current_user.organization_id,

@@ -832,7 +832,16 @@ export default function IntegrationsPage() {
     queryKey: ["repos"],
     queryFn: getRepos,
     enabled: !!statusQuery.data?.is_active,
+    retry: false,
   });
+  // Why the repository list could not be read, e.g. the provider rejects the stored token.
+  const reposProblem = reposQuery.isError
+    ? ((reposQuery.error as { response?: { status?: number; data?: { detail?: unknown } } }).response ?? {})
+    : null;
+  const reposProblemText = reposProblem
+    ? (typeof reposProblem.data?.detail === "string" ? reposProblem.data.detail : "The repository list could not be read.")
+    : "";
+  const tokenRejected = reposProblem?.status === 409;
 
   const capabilitiesQuery = useQuery<CapabilitiesResponse>({
     queryKey: ["capabilities"],
@@ -854,7 +863,7 @@ export default function IntegrationsPage() {
 
   const syncMutation = useMutation({
     mutationFn: syncRepos,
-    onSuccess: () => {
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["repos"] });
     },
   });
@@ -1237,10 +1246,17 @@ export default function IntegrationsPage() {
                     <h3 className="text-base font-semibold text-slate-900 dark:text-white truncate">
                       {integration.account_name}
                     </h3>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-700">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                      Active
-                    </span>
+                    {reposProblem ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-50 dark:bg-red-900/30 text-red-800 dark:text-red-300 border border-red-200 dark:border-red-700">
+                        <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                        {tokenRejected ? "Token rejected" : "Not reachable"}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-700">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                        Active
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-slate-500 dark:text-gray-400 mt-0.5">
                     {providerForIntegration.name} · {repos.length} repositories · {enabledCount} scanning
@@ -1248,6 +1264,16 @@ export default function IntegrationsPage() {
                 </div>
               </div>
               <div className="flex items-center gap-2">
+                {integration.auth_method !== "github_app" && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setWizardInitialProvider(providerForIntegration); setShowWizard(true); }}
+                    className={`h-9 px-3.5 rounded-lg border text-sm font-medium transition-colors flex items-center gap-2 ${tokenRejected
+                      ? "border-red-300 bg-red-700 text-white hover:bg-red-800"
+                      : "border-slate-200 dark:border-gray-600 text-slate-600 dark:text-gray-300 hover:bg-slate-50 dark:hover:bg-gray-700"}`}
+                  >
+                    Update token
+                  </button>
+                )}
                 <button
                   onClick={(e) => { e.stopPropagation(); syncMutation.mutate(); }}
                   disabled={syncMutation.isPending}
@@ -1263,6 +1289,13 @@ export default function IntegrationsPage() {
                 )}
               </div>
             </div>
+
+            {reposProblem && (
+              <p role="alert" className="mt-4 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-800/50 dark:bg-red-900/20 dark:text-red-200">
+                {reposProblemText}
+                {tokenRejected ? " Your repositories and their settings are kept when you update it." : ""}
+              </p>
+            )}
 
             {/* Stats row */}
             <div className={`grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-5 border-t border-slate-100 ${reposCollapsed ? "hidden" : ""}`}>

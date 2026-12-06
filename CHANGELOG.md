@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) + [Semantic Ver
 - **Cloud posture for Azure and Google Cloud.** 19 Azure rules (`GN-AZURE-*`, 13 mapped to CIS Microsoft Azure Foundations v2.0.0) and 23 Google Cloud rules (`GN-GCP-*`, 18 mapped to CIS Google Cloud Platform Foundation v2.0), with the same finding lifecycle and "not checked" behaviour as the AWS rules. An account's page lists only its cloud's rules. The internet exposure view and the IAM, encryption and backup agent tools cover all three clouds. Tested against the Azure SDK's model classes and the Google API descriptions; not yet run on a live subscription or project.
 
 ### Fixed
+- **A repository connection whose token stopped working showed "Active" with no repositories and no way to fix it.** The Integrations page now says the token was rejected and has an "Update token" button; repositories and their settings are kept. The API answers 409 with the reason; before it answered 500.
 - **Azure key vaults were never read.** The connector listed vaults with a call that returns no properties, failed on the first vault and recorded none.
 - **Azure storage "infrastructure encryption" always read as off.** It was read from the wrong place in the SDK object.
 - **Open ports written as a range were missed** on Azure network security groups and Google Cloud firewall rules (for example `20-25`, or a rule that lists several ranges). Azure rules are now read in priority order, so an earlier Deny is respected.

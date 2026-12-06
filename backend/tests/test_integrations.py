@@ -53,6 +53,49 @@ class TestListRepositories:
         assert resp.status_code in (401, 403)
 
 
+class TestStoredTokenNoLongerAccepted:
+    @pytest.mark.asyncio
+    async def test_a_rejected_token_is_reported_and_can_be_replaced_without_losing_repositories(self, client, db_session):
+        import httpx
+        from sqlalchemy import select
+
+        from app.core.encryption import decrypt_token, encrypt_token
+        from app.models.integration import Integration
+
+        from tests.conftest import login_user
+
+        user = await register_user(client)
+        headers = {"Authorization": f"Bearer {(await login_user(client))['access_token']}"}
+        db_session.add(Integration(
+            organization_id=user["organization_id"], vcs_type="github", account_name="acme", is_active=True,
+            access_token_encrypted=encrypt_token("ghp_old"), repositories=[{"full_name": "acme/infra", "enabled": True}],
+        ))
+        await db_session.commit()
+
+        def rejected(*args, **kwargs):
+            request = httpx.Request("GET", "https://api.github.com/user/repos")
+            raise httpx.HTTPStatusError("401", request=request, response=httpx.Response(401, request=request))
+
+        with patch("app.api.v1.integrations.GitHubService") as service:
+            service.return_value.list_repos = AsyncMock(side_effect=rejected)
+            listing = await client.get("/api/v1/integrations/repos", headers=headers)
+            syncing = await client.post("/api/v1/integrations/repos/sync", headers=headers)
+
+            assert listing.status_code == 409 and syncing.status_code == 409
+            assert "GitHub no longer accepts the stored token" in listing.json()["detail"]
+
+            service.return_value.get_user = AsyncMock(return_value={"login": "acme", "html_url": "https://github.com/acme"})
+            updated = await client.post(
+                "/api/v1/integrations/connect", headers=headers, json={"vcs_type": "github", "token": "ghp_new"},
+            )
+
+        assert updated.status_code == 200
+        rows = (await db_session.execute(select(Integration))).scalars().all()
+        await db_session.refresh(rows[0])
+        assert len(rows) == 1 and decrypt_token(rows[0].access_token_encrypted) == "ghp_new"
+        assert rows[0].repositories == [{"full_name": "acme/infra", "enabled": True}]      # kept
+
+
 class TestDeleteRepository:
     @pytest.mark.asyncio
     async def test_delete_repo_cascades(self, client, db_session):
