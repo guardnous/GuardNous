@@ -20,6 +20,7 @@ reported back to the model as denied; it is never executed.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import time
@@ -204,6 +205,69 @@ def _aware(dt: Optional[datetime]) -> Optional[datetime]:
 def _clip(text: str, limit: int) -> str:
     text = text or ""
     return text if len(text) <= limit else text[:limit] + f"\n...[truncated, {len(text) - limit} more characters]"
+
+
+# ── approval drift ──────────────────────────────────────────────────
+
+def compute_context_hash(name: str, arguments: dict, preview: Optional[str] = None) -> str:
+    """SHA-256 of the factors that make an approval valid.
+
+    Hashes the tool name, the prepared arguments (which include the exact diff,
+    plan, or message), and the preview. If the environment changes — a new
+    commit lands on the target branch, the cloud resource drifts, etc. —
+    ``prepare_action`` will produce different arguments/preview and the hash
+    will no longer match.
+    """
+    canonical = json.dumps(
+        {"tool": name, "arguments": arguments, "preview": preview},
+        sort_keys=True, default=str,
+    )
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+async def _check_approval_drift(
+    db: AsyncSession, run: AgentRun, approval: AgentApproval,
+) -> Optional[str]:
+    """Re-derive the action and compare to what was approved.
+
+    Returns ``None`` when the context still matches, or a human-readable
+    reason when it has drifted (the approval is then voided).
+    """
+    if not settings.AGENT_APPROVAL_DRIFT_CHECK:
+        return None
+    if not approval.context_hash:
+        return None   # legacy approval created before drift checks existed
+
+    try:
+        new_args, new_preview = await prepare_action(db, run, approval.tool_name, approval.arguments or {})
+    except NotPreparable as exc:
+        return f"The action can no longer be prepared: {exc}"
+    except Exception:   # noqa: BLE001
+        logger.warning("Drift check failed for approval %s, allowing execution", approval.id)
+        return None
+
+    new_hash = compute_context_hash(approval.tool_name, new_args, new_preview)
+    if new_hash == approval.context_hash:
+        return None
+
+    parts: list[str] = []
+    old_args = approval.arguments or {}
+    if approval.tool_name == "open_fix_pull_request":
+        old_branch = old_args.get("base_branch", "")
+        new_branch = new_args.get("base_branch", "")
+        if old_branch != new_branch:
+            parts.append(f"base branch changed from '{old_branch}' to '{new_branch}'")
+        old_diff = (old_args.get("_prepared") or {}).get("diff", "")
+        new_diff = (new_args.get("_prepared") or {}).get("diff", "")
+        if old_diff != new_diff:
+            parts.append("the generated fix diff has changed (target file or branch HEAD moved)")
+    elif approval.tool_name == "remediate_cloud_finding":
+        old_plan = (old_args.get("_plan") or {}).get("change", "")
+        new_plan = (new_args.get("_plan") or {}).get("change", "")
+        if old_plan != new_plan:
+            parts.append("the remediation plan changed (cloud resource state drifted)")
+
+    return "; ".join(parts) if parts else "environment state changed since approval was granted"
 
 
 # ── permissions ─────────────────────────────────────────────────────
@@ -557,8 +621,21 @@ async def _settle_tool_calls(
                 })
                 await _add_step(db, run, kind="tool", tool_name=name, risk=risk, arguments=args, output=output, status="denied")
             else:
-                # Execute what was approved, not what the model sent this turn.
-                output = await _run_tool(db, run, name, risk, decision.arguments or {}, approval=decision)
+                # Before executing, verify the environment hasn't drifted since approval.
+                drift_reason = await _check_approval_drift(db, run, decision)
+                if drift_reason:
+                    decision.status = "invalidated"
+                    decision.decided_at = _now()
+                    decision.invalidation_reason = drift_reason
+                    await db.commit()
+                    output = json.dumps({
+                        "denied": True, "status": "invalidated",
+                        "note": f"Approval voided — {drift_reason}. A new approval is needed.",
+                    })
+                    await _add_step(db, run, kind="tool", tool_name=name, risk=risk, arguments=args, output=output, status="denied")
+                else:
+                    # Execute what was approved, not what the model sent this turn.
+                    output = await _run_tool(db, run, name, risk, decision.arguments or {}, approval=decision)
         elif name == "delegate_to_agent":
             output = await _delegate(db, run, llm, args)
         else:
@@ -628,11 +705,13 @@ async def _approval_for(
     )).scalar_one_or_none()
     if approval is None:
         args, preview = await prepare_action(db, run, name, args)
+        ctx_hash = compute_context_hash(name, args, preview) if settings.AGENT_APPROVAL_DRIFT_CHECK else None
         approval = AgentApproval(
             organization_id=run.organization_id, run_id=run.id, tool_call_id=call_id, tool_name=name,
             risk=risk, arguments=args, preview=preview,
             summary=describe_action(name, args), reasoning=reasoning[:4000],
             status="pending", requested_by=run.user_id,
+            context_hash=ctx_hash,
             expires_at=_now() + timedelta(hours=settings.AGENT_APPROVAL_TTL_HOURS),
         )
         db.add(approval)

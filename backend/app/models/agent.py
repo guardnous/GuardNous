@@ -137,6 +137,8 @@ class AgentApproval(Base):
     requested_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
     decided_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
     decision_note = Column(Text)
+    context_hash = Column(String(64))              # SHA-256 of environment state at approval time
+    invalidation_reason = Column(Text)             # why the approval was voided (drift detected)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     expires_at = Column(DateTime(timezone=True))
     decided_at = Column(DateTime(timezone=True))

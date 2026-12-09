@@ -155,6 +155,7 @@ class Settings(BaseSettings):
     AGENT_RUN_MAX_TOKENS: int = 4096          # minimum output allowance per model call in a run
     AGENT_MONTHLY_TOKEN_BUDGET: int = 0       # per organization, input + output; 0 = unlimited
     AGENT_APPROVAL_TTL_HOURS: int = 72        # an undecided approval expires and counts as rejected
+    AGENT_APPROVAL_DRIFT_CHECK: bool = True   # re-validate environment state before executing approved actions
     AGENT_ALLOW_SELF_APPROVAL: bool = False   # let the requester approve their own external actions
     AGENT_RUN_STALE_MINUTES: int = 15         # a running run with no heartbeat this long is failed
     LLM_INPUT_PRICE_PER_MTOK: float = 0.0     # USD per million tokens; 0 = cost not shown

@@ -68,6 +68,8 @@ interface Approval {
   requested_by: string | null;
   decided_by: string | null;
   decision_note: string | null;
+  context_hash: string | null;
+  invalidation_reason: string | null;
   created_at: string | null;
   expires_at: string | null;
   can_decide: boolean;
@@ -113,6 +115,7 @@ const STATUS_STYLE: Record<string, string> = {
   ok: "text-emerald-700 border-emerald-300 bg-emerald-50 dark:text-emerald-300 dark:border-emerald-800/40 dark:bg-emerald-900/20",
   error: "text-red-700 border-red-300 bg-red-50 dark:text-red-300 dark:border-red-800/40 dark:bg-red-900/20",
   denied: "text-amber-800 border-amber-300 bg-amber-50 dark:text-amber-300 dark:border-amber-800/40 dark:bg-amber-900/20",
+  invalidated: "text-orange-700 border-orange-300 bg-orange-50 dark:text-orange-300 dark:border-orange-800/40 dark:bg-orange-900/20",
 };
 
 const STATUS_TEXT: Record<string, string> = {
@@ -128,6 +131,7 @@ const STATUS_TEXT: Record<string, string> = {
   approved: "Approved",
   rejected: "Rejected",
   expired: "Expired",
+  invalidated: "Invalidated (drift)",
 };
 
 const RISK_TEXT: Record<string, string> = {
@@ -336,6 +340,11 @@ function ApprovalCard({ approval, showRun }: { approval: Approval; showRun?: (id
           {STATUS_TEXT[approval.status] ?? approval.status}
           {approval.decided_by ? ` by ${approval.decided_by}` : ""}
           {approval.decision_note ? ` — ${approval.decision_note}` : ""}
+        </p>
+      )}
+      {approval.status === "invalidated" && approval.invalidation_reason && (
+        <p className="mt-2 text-xs text-orange-700 dark:text-orange-300">
+          ⚠ Approval voided: {approval.invalidation_reason}
         </p>
       )}
       {pending && approval.can_decide && (
