@@ -70,6 +70,9 @@ interface Approval {
   decision_note: string | null;
   context_hash: string | null;
   invalidation_reason: string | null;
+  required_approvals: number;
+  approvers: Array<{ user_id: number; at: string }> | null;
+  policy_tier: string | null;
   created_at: string | null;
   expires_at: string | null;
   can_decide: boolean;
@@ -317,6 +320,14 @@ function ApprovalCard({ approval, showRun }: { approval: Approval; showRun?: (id
             {approval.requested_by ?? "unknown"}
             {pending && approval.expires_at ? ` · expires ${formatTime(approval.expires_at)}` : ""}
           </p>
+          {approval.policy_tier && (
+            <p className={`mt-1 text-[11px] font-medium ${approval.policy_tier === "two_person" ? "text-red-600 dark:text-red-400" : muted}`}>
+              Policy: {approval.policy_tier === "two_person" ? "🔒 Two-person approval" : approval.policy_tier}
+              {approval.required_approvals > 1 && (
+                <> · {(approval.approvers ?? []).length}/{approval.required_approvals} approvals</>
+              )}
+            </p>
+          )}
         </div>
         {showRun && (
           <button type="button" onClick={() => showRun(approval.run_id)} className="text-xs text-blue-700 underline dark:text-blue-300">

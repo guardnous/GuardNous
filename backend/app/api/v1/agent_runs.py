@@ -67,6 +67,9 @@ class ApprovalOut(BaseModel):
     decision_note: Optional[str] = None
     context_hash: Optional[str] = None
     invalidation_reason: Optional[str] = None
+    required_approvals: int = 1
+    approvers: Optional[list] = None
+    policy_tier: Optional[str] = None
     created_at: Optional[datetime] = None
     expires_at: Optional[datetime] = None
     decided_at: Optional[datetime] = None
@@ -168,6 +171,8 @@ def _approval_out(a: AgentApproval, run: Optional[AgentRun], emails: dict[int, s
         or ("GuardNous, after an assessment" if run is not None and run.trigger == "scan" else None),
         decision_note=a.decision_note,
         context_hash=a.context_hash, invalidation_reason=a.invalidation_reason,
+        required_approvals=a.required_approvals or 1, approvers=a.approvers,
+        policy_tier=a.policy_tier,
         created_at=a.created_at, expires_at=a.expires_at, decided_at=a.decided_at,
         can_decide=blocked is None, blocked_reason=blocked,
     )

@@ -29,6 +29,7 @@ from typing import Optional
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.config import settings
 from app.models.agent import AgentApproval, AgentRun, AgentStep
@@ -40,6 +41,7 @@ from app.services.agents.tools import (  # noqa: F401 - risk names are part of t
     EXTERNAL_WRITE, INTERNAL_WRITE, READ, TOOL_PERMISSION, TOOL_RISK, TOOL_SCHEMAS, ToolContext, execute_tool,
     tool_risk,
 )
+from app.services.change_gate import policy as gate_policy
 
 logger = logging.getLogger(__name__)
 
@@ -268,6 +270,43 @@ async def _check_approval_drift(
             parts.append("the remediation plan changed (cloud resource state drifted)")
 
     return "; ".join(parts) if parts else "environment state changed since approval was granted"
+
+
+# ── policy-aware approval escalation ────────────────────────────────
+
+def _extract_file_paths(name: str, args: dict) -> list[str]:
+    """Pull file paths from a prepared action's arguments."""
+    if name == "open_fix_pull_request":
+        paths = []
+        if args.get("file_path"):
+            paths.append(args["file_path"])
+        prepared = args.get("_prepared") or {}
+        if prepared.get("file_path") and prepared["file_path"] not in paths:
+            paths.append(prepared["file_path"])
+        return paths
+    return []
+
+
+async def _policy_tier_for_action(
+    db: AsyncSession, organization_id: int, name: str, args: dict,
+) -> tuple[str, int]:
+    """Evaluate the action's file paths against the org's change-gate policy.
+
+    Returns (tier, required_approvals). Falls back to the tool's base risk
+    level when no file paths are available or the policy is disabled.
+    """
+    file_paths = _extract_file_paths(name, args)
+    if not file_paths:
+        return (gate_policy.REVIEW, 1)
+
+    from app.services.change_gate.service import get_policy
+
+    pol = await get_policy(db, organization_id)
+    rules = pol.rules or gate_policy.DEFAULT_RULES
+    default_tier = pol.default_tier or gate_policy.REVIEW
+    files = [{"path": p} for p in file_paths]
+    result = gate_policy.evaluate(files, rules, default_tier)
+    return (result["tier"], result["required_approvals"])
 
 
 # ── permissions ─────────────────────────────────────────────────────
@@ -706,12 +745,21 @@ async def _approval_for(
     if approval is None:
         args, preview = await prepare_action(db, run, name, args)
         ctx_hash = compute_context_hash(name, args, preview) if settings.AGENT_APPROVAL_DRIFT_CHECK else None
+        # Evaluate the action's file paths against the org's change-gate policy
+        # so that high-risk files escalate to two-person approval.
+        tier, req_approvals = await _policy_tier_for_action(db, run.organization_id, name, args)
+        # Never lower the bar: external writes need at least 1.
+        if risk == EXTERNAL_WRITE:
+            req_approvals = max(req_approvals, 1)
         approval = AgentApproval(
             organization_id=run.organization_id, run_id=run.id, tool_call_id=call_id, tool_name=name,
             risk=risk, arguments=args, preview=preview,
             summary=describe_action(name, args), reasoning=reasoning[:4000],
             status="pending", requested_by=run.user_id,
             context_hash=ctx_hash,
+            required_approvals=req_approvals,
+            policy_tier=tier,
+            approvers=[],
             expires_at=_now() + timedelta(hours=settings.AGENT_APPROVAL_TTL_HOURS),
         )
         db.add(approval)
@@ -782,10 +830,28 @@ async def decide_approval(
                 raise DecisionError("You cannot approve an external action you requested yourself.", 403)
         elif not own and not has_permission(perms, "agents", "manage"):
             raise DecisionError("Only the requester or someone with agents:manage can decide this.", 403)
-        approval.status = "approved" if approve else "rejected"
-        approval.decided_by = user.id
-        approval.decided_at = _now()
-        approval.decision_note = (note or "").strip()[:2000] or None
+
+        if not approve:
+            # Any rejection is final.
+            approval.status = "rejected"
+            approval.decided_by = user.id
+            approval.decided_at = _now()
+            approval.decision_note = (note or "").strip()[:2000] or None
+        else:
+            # Track this approver. Distinct approvers only.
+            existing = approval.approvers or []
+            already = any(a.get("user_id") == user.id for a in existing)
+            if already:
+                raise DecisionError("You have already approved this action.", 409)
+            existing.append({"user_id": user.id, "at": _now().isoformat()})
+            approval.approvers = existing
+            flag_modified(approval, "approvers")
+            needed = approval.required_approvals or 1
+            if len(existing) >= needed:
+                approval.status = "approved"
+                approval.decided_by = user.id
+                approval.decided_at = _now()
+            approval.decision_note = (note or "").strip()[:2000] or None
     await db.commit()
 
     still_pending = (await db.execute(
