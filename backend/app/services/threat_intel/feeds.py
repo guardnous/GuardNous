@@ -1,4 +1,8 @@
-"""Threat intelligence feed connectors — free, public, no-API-key sources.
+"""Threat intelligence feed connectors.
+
+CISA KEV, DNS, and TLS probes are fully public — no API key needed.
+abuse.ch feeds (URLhaus, ThreatFox) require a free Auth-Key since Oct 2026.
+Register at https://auth.abuse.ch/ and set URLHAUS_AUTH_KEY / THREATFOX_AUTH_KEY.
 
 Each feed exposes a simple async interface:
   - refresh()       → fetch latest data into an in-memory cache
@@ -14,6 +18,7 @@ import asyncio
 import hashlib
 import ipaddress
 import logging
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -128,13 +133,33 @@ class AbuseChURLhausFeed:
         self.count: int = 0
 
     async def refresh(self) -> int:
+        """Refresh the URLhaus cache.
+
+        Note: Since Oct 2026, abuse.ch requires a free Auth-Key for API access.
+        Set URLHAUS_AUTH_KEY env var to enable this feed.
+        Register at https://auth.abuse.ch/
+        """
+        auth_key = os.environ.get("URLHAUS_AUTH_KEY", "")
+        if not auth_key:
+            logger.warning(
+                "abuse.ch URLhaus: URLHAUS_AUTH_KEY not set. "
+                "Register a free key at https://auth.abuse.ch/ and set the env var."
+            )
+            self.last_refreshed = datetime.now(timezone.utc)
+            return 0
         try:
             resp = await asyncio.to_thread(
                 requests.get, self.URLS_RECENT, timeout=30,
-                headers={"User-Agent": "GuardNous/1.0 (threat-intel-feed)"},
+                headers={
+                    "User-Agent": "GuardNous/1.0 (threat-intel-feed)",
+                    "Auth-Key": auth_key,
+                },
             )
             resp.raise_for_status()
             data = resp.json()
+            if "error" in data:
+                logger.error(f"abuse.ch URLhaus API error: {data['error']}")
+                return 0
             urls = data.get("urls", [])
             self._domains.clear()
             self._ips.clear()
@@ -177,10 +202,14 @@ class AbuseChURLhausFeed:
 
     async def lookup_host_live(self, host: str) -> Optional[dict]:
         """Real-time lookup against the URLhaus API (slower, more complete)."""
+        auth_key = os.environ.get("URLHAUS_AUTH_KEY", "")
+        headers = {"User-Agent": "GuardNous/1.0 (threat-intel-feed)"}
+        if auth_key:
+            headers["Auth-Key"] = auth_key
         try:
             resp = await asyncio.to_thread(
                 requests.post, self.HOST_LOOKUP, data={"host": host}, timeout=10,
-                headers={"User-Agent": "GuardNous/1.0 (threat-intel-feed)"},
+                headers=headers,
             )
             resp.raise_for_status()
             data = resp.json()
@@ -204,9 +233,10 @@ class AbuseChURLhausFeed:
 # ── abuse.ch ThreatFox Feed ────────────────────────────────────────
 
 class AbuseChThreatFoxFeed:
-    """abuse.ch ThreatFox — IOC feed (IPs, domains, hashes). No API key needed.
+    """abuse.ch ThreatFox — IOC feed (IPs, domains, hashes).
 
     Source: https://threatfox-api.abuse.ch/api/v1/
+    Since Oct 2026 requires a free Auth-Key. Set THREATFOX_AUTH_KEY env var.
     """
 
     API_URL = "https://threatfox-api.abuse.ch/api/v1/"
@@ -217,12 +247,16 @@ class AbuseChThreatFoxFeed:
         if ioc_type == "hash":
             search_type = "search_hash"
 
+        auth_key = os.environ.get("THREATFOX_AUTH_KEY", "")
+        headers = {"User-Agent": "GuardNous/1.0 (threat-intel-feed)"}
+        if auth_key:
+            headers["Auth-Key"] = auth_key
         try:
             resp = await asyncio.to_thread(
                 requests.post, self.API_URL,
                 json={"query": search_type, "search_term": ioc_value},
                 timeout=10,
-                headers={"User-Agent": "GuardNous/1.0 (threat-intel-feed)"},
+                headers=headers,
             )
             resp.raise_for_status()
             data = resp.json()

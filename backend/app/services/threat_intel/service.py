@@ -100,6 +100,18 @@ async def enrich_ioc(ioc_value: str, ioc_type: str = "") -> dict:
             indicator.last_seen = tf_result.get("last_seen")
             indicator.confidence = max(indicator.confidence, tf_result.get("confidence", 0))
 
+    # CISA KEV check for CVE-type IOCs
+    feeds_checked = ["abuse.ch/URLhaus", "abuse.ch/ThreatFox"]
+    if ioc_type == "cve":
+        kev_entry = _kev.lookup(ioc_value)
+        if kev_entry:
+            sources.append({"feed": "CISA KEV", **kev_entry})
+            indicator.malicious = True
+            indicator.tags.append("known-exploited")
+            if kev_entry.get("known_ransomware", "").lower() == "known":
+                indicator.tags.append("ransomware-associated")
+        feeds_checked.append("CISA KEV")
+
     # Confidence scoring
     if indicator.malicious:
         indicator.confidence = max(indicator.confidence, 30 + 20 * len(sources))
@@ -112,7 +124,7 @@ async def enrich_ioc(ioc_value: str, ioc_type: str = "") -> dict:
         "data_source": "threat_intel",
         **indicator.to_dict(),
         "verdict": "malicious" if indicator.malicious else "clean",
-        "feeds_checked": ["abuse.ch/URLhaus", "abuse.ch/ThreatFox"],
+        "feeds_checked": feeds_checked,
     }
 
 
@@ -261,6 +273,10 @@ def _detect_ioc_type(value: str) -> str:
     """Heuristic IOC type detection."""
     import re
     value = value.strip()
+
+    # CVE identifier
+    if re.match(r"^CVE-\d{4}-\d{4,}$", value, re.IGNORECASE):
+        return "cve"
 
     # IP address (v4 or v6)
     try:
