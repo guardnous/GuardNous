@@ -25,6 +25,7 @@ passlib = {version = "^1.7.4", extras = ["bcrypt"]}
 bcrypt = "4.0.1"
 python-multipart = ">=0.0.31,<0.1"
 httpx = "^0.26.0"
+dnspython = "^2.6.0"
 jinja2 = "^3.1.3"
 xhtml2pdf = "^0.2.16"
 croniter = "^2.0.0"

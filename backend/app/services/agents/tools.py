@@ -444,6 +444,9 @@ _ADVANCED_TOOL_MAP = {
 _EXPANDED_TOOL_MAP = {
     "enrich_ioc": "enrich_ioc",
     "check_reputation": "check_reputation",
+    "probe_dns": "probe_dns",
+    "probe_tls": "probe_tls",
+    "threat_intel_status": "threat_intel_status",
     "map_mitre_attack": "map_mitre_attack",
     "detect_anomalies": "detect_anomalies",
     "predict_risk_trend": "predict_risk_trend",
@@ -1054,6 +1057,53 @@ TOOL_SCHEMAS = [
                     "target": {"type": "string", "description": "IP address or domain name to check"},
                 },
                 "required": ["target"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "probe_dns",
+            "description": "Live DNS probe for a domain — MX records, TXT (SPF/DMARC validation), CNAME chains, "
+                           "dangling record detection, and resolver health.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "domain": {"type": "string", "description": "Domain name to probe"},
+                },
+                "required": ["domain"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "probe_tls",
+            "description": "Live TLS probe for a hostname — certificate expiry, protocol version, issuer, "
+                           "self-signed detection, and cipher suite assessment.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "hostname": {"type": "string", "description": "Hostname to probe TLS on"},
+                    "port": {"type": "integer", "description": "Port number (default 443)"},
+                },
+                "required": ["hostname"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "threat_intel_status",
+            "description": "Return health and freshness of all connected threat intelligence feeds — "
+                           "CISA KEV, abuse.ch URLhaus, ThreatFox, DNS and TLS probe availability.",
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": [],
                 "additionalProperties": False,
             },
         },

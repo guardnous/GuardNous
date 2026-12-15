@@ -396,14 +396,27 @@ detect_cost_anomalies = _unavailable(
     "Cloud billing data is not synced, so cost anomalies cannot be detected.",
     "GuardNous does not read AWS Cost Explorer yet.",
 )
-enrich_ioc = _unavailable(
-    "No threat intelligence source is connected, so this indicator cannot be enriched.",
-    "GuardNous has no threat intelligence connector yet. Findings can still be searched with list_findings.",
-)
-check_reputation = _unavailable(
-    "No reputation source is connected, so this address or domain cannot be rated.",
-    "GuardNous has no threat intelligence connector yet.",
-)
+async def _enrich_ioc_live(ctx, **kwargs: Any) -> dict:
+    """Enrich an IOC against live threat intel feeds (CISA KEV, abuse.ch, ThreatFox)."""
+    from app.services.threat_intel import service as ti
+    ioc_value = kwargs.get("ioc_value", "")
+    ioc_type = kwargs.get("ioc_type", "")
+    if not ioc_value:
+        return {"error": "ioc_value is required"}
+    return await ti.enrich_ioc(ioc_value, ioc_type)
+
+
+async def _check_reputation_live(ctx, **kwargs: Any) -> dict:
+    """Check IP/domain reputation with feed lookups and live DNS/TLS probes."""
+    from app.services.threat_intel import service as ti
+    target = kwargs.get("target", "")
+    if not target:
+        return {"error": "target is required"}
+    return await ti.check_reputation(target)
+
+
+enrich_ioc = _enrich_ioc_live
+check_reputation = _check_reputation_live
 
 EXECUTORS = {
     "cloud_inventory_summary": cloud_inventory_summary,

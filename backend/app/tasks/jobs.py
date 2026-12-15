@@ -1935,3 +1935,29 @@ def run_report_schedule(schedule_id: int):
         _mark_schedule_run(sched, status, " ".join(errors))
         db.commit()
     return {"status": status, "report_id": report_id, "emails_sent": emails_sent, "errors": errors}
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  THREAT INTELLIGENCE FEED REFRESH
+# ═══════════════════════════════════════════════════════════════════
+
+@celery_app.task(name="app.tasks.jobs.refresh_threat_feeds")
+def refresh_threat_feeds():
+    """Refresh cached threat intelligence feeds (CISA KEV, abuse.ch URLhaus).
+
+    Runs hourly via Celery beat.  ThreatFox and DNS/TLS are live-query,
+    so only the cached feeds need periodic refresh.
+    """
+    import asyncio
+    from app.services.threat_intel import service as ti
+
+    loop = asyncio.new_event_loop()
+    try:
+        result = loop.run_until_complete(ti.refresh_feeds())
+        logger.info("threat feed refresh complete: %s", result)
+        return result
+    except Exception as exc:
+        logger.error("threat feed refresh failed: %s", exc)
+        return {"error": str(exc)}
+    finally:
+        loop.close()

@@ -328,6 +328,13 @@ _MODE_TOOL_MAP: dict[str | None, list[tuple[str, dict]]] = {
         ("detect_cost_anomalies", {}),
         ("get_risk_score", {}),
     ],
+    "threat_intel": [
+        ("threat_intel_status", {}),
+        ("enrich_ioc", {}),
+        ("check_reputation", {}),
+        ("probe_dns", {}),
+        ("probe_tls", {}),
+    ],
 }
 
 

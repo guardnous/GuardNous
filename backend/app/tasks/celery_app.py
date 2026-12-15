@@ -72,5 +72,10 @@ celery_app.conf.update(
             "task": "agent.plugin_integrity_check",
             "schedule": crontab(minute=15, hour="*"),
         },
+        # Threat intelligence feed refresh (app/services/threat_intel/)
+        "refresh-threat-feeds": {
+            "task": "app.tasks.jobs.refresh_threat_feeds",
+            "schedule": 3600.0,  # Every hour — cached feeds (KEV, URLhaus)
+        },
     },
 )

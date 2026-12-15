@@ -25,6 +25,9 @@ class FindingResponse(BaseModel):
     code_snippet: Optional[str]
     remediation: Optional[str]
     cve_id: Optional[str]
+    is_kev: Optional[bool] = None
+    epss_score: Optional[float] = None
+    epss_percentile: Optional[float] = None
     is_fixed: bool
     is_ignored: bool
     status: str = "open"

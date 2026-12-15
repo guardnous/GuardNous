@@ -50,6 +50,9 @@ interface Finding {
   code_snippet: string | null;
   category: string | null;
   cve_id: string | null;
+  is_kev: boolean | null;
+  epss_score: number | null;
+  epss_percentile: number | null;
   is_fixed: boolean;
   is_ignored: boolean;
   created_at: string;
@@ -529,11 +532,39 @@ export default function FindingsPage() {
                         </span>
                       </td>
 
-                      {/* Title */}
+                      {/* Title + enrichment badges */}
                       <td className="px-4 py-3.5">
                         <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate" title={f.title}>
                           {f.title}
                         </p>
+                        <div className="flex items-center gap-1.5 mt-1">
+                          {f.cve_id && (
+                            <a href={`https://nvd.nist.gov/vuln/detail/${f.cve_id}`} target="_blank" rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-mono font-medium bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 hover:underline">
+                              {f.cve_id}
+                            </a>
+                          )}
+                          {f.is_kev && (
+                            <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold bg-red-600 text-white" title="CISA Known Exploited Vulnerability">
+                              KEV
+                            </span>
+                          )}
+                          {f.epss_score != null && f.epss_score > 0 && (
+                            <span
+                              className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                f.epss_score >= 0.5
+                                  ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400"
+                                  : f.epss_score >= 0.1
+                                  ? "bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-400"
+                                  : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                              }`}
+                              title={`EPSS: ${(f.epss_score * 100).toFixed(1)}% probability of exploitation — ${f.epss_percentile != null ? `top ${((1 - f.epss_percentile) * 100).toFixed(0)}%` : ""}`}
+                            >
+                              EPSS {(f.epss_score * 100).toFixed(1)}%
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       {/* Location (was Resource — now shows file path with link) */}

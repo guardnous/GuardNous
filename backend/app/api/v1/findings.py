@@ -10,6 +10,7 @@ from app.core.tenant import org_scoped_select
 from app.models.user import User
 from app.models.scan import Scan
 from app.models.finding import Finding
+from app.models.cve import CVE
 from app.services import sla as sla_service
 from app.services.triage_memory import decide
 from app.schemas.finding import (
@@ -147,10 +148,25 @@ async def list_findings(
         )
         scan_map = {r[0]: r[1] for r in scan_rows.all()}
 
+    # Enrich with KEV / EPSS data from CVE table
+    cve_ids = {f.cve_id for f in findings if f.cve_id}
+    cve_map: dict[str, dict] = {}
+    if cve_ids:
+        cve_rows = await db.execute(
+            select(CVE.cve_id, CVE.is_kev, CVE.epss_score, CVE.epss_percentile)
+            .where(CVE.cve_id.in_(cve_ids))
+        )
+        cve_map = {r[0]: {"is_kev": r[1], "epss_score": r[2], "epss_percentile": r[3]} for r in cve_rows.all()}
+
     items = []
     for f in findings:
         resp = FindingResponse.model_validate(f)
         resp.repository_url = scan_map.get(f.scan_id)
+        if f.cve_id and f.cve_id in cve_map:
+            enrichment = cve_map[f.cve_id]
+            resp.is_kev = enrichment["is_kev"]
+            resp.epss_score = enrichment["epss_score"]
+            resp.epss_percentile = enrichment["epss_percentile"]
         items.append(resp)
 
     return FindingListResponse(items=items, total=total, page=page, page_size=page_size)

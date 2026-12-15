@@ -111,17 +111,42 @@ def _severity_emoji(s: str) -> str:
 # ═══════════════════════════════════════════════════════════════════
 
 async def enrich_ioc(ctx, *, ioc_value: str = "", ioc_type: str = "", **_) -> dict:
-    """No threat intelligence source is connected; say so rather than guess a verdict."""
+    """Enrich an IOC against live threat intel feeds."""
     from app.services.agents import cloud_skills
 
-    return await cloud_skills.enrich_ioc(ctx)
+    return await cloud_skills.enrich_ioc(ctx, ioc_value=ioc_value, ioc_type=ioc_type)
 
 
 async def check_reputation(ctx, *, target: str = "", **_) -> dict:
-    """No reputation source is connected; say so rather than guess a rating."""
+    """Check IP/domain reputation against threat feeds and live probes."""
     from app.services.agents import cloud_skills
 
-    return await cloud_skills.check_reputation(ctx)
+    return await cloud_skills.check_reputation(ctx, target=target)
+
+
+async def probe_dns(ctx, *, domain: str = "", **_) -> dict:
+    """Live DNS probe — MX, TXT (SPF/DMARC), CNAME, dangling record detection."""
+    from app.services.threat_intel import service as ti
+
+    if not domain:
+        return {"error": "domain is required"}
+    return await ti.probe_dns(domain)
+
+
+async def probe_tls(ctx, *, hostname: str = "", port: int = 443, **_) -> dict:
+    """Live TLS probe — certificate expiry, protocol version, issuer, self-signed check."""
+    from app.services.threat_intel import service as ti
+
+    if not hostname:
+        return {"error": "hostname is required"}
+    return await ti.probe_tls(hostname, port)
+
+
+async def threat_intel_status(ctx, **_) -> dict:
+    """Return health/freshness of all connected threat intel feeds."""
+    from app.services.threat_intel import service as ti
+
+    return await ti.status()
 
 
 async def map_mitre_attack(ctx, *, scope: str = "all", **_) -> dict:
@@ -1135,6 +1160,27 @@ def build_expanded_skill_registry() -> dict[str, AgentSkill]:
             kind="deterministic", execution_mode="sync", requires_approval=False,
             input_schema={"type": "object", "properties": {"target": {"type": "string"}}},
             executor=check_reputation,
+        ),
+        "probe_dns": AgentSkill(
+            name="probe_dns",
+            description="Live DNS probe — MX, TXT (SPF/DMARC), CNAME, dangling record detection.",
+            kind="deterministic", execution_mode="sync", requires_approval=False,
+            input_schema={"type": "object", "properties": {"domain": {"type": "string"}}, "required": ["domain"]},
+            executor=probe_dns,
+        ),
+        "probe_tls": AgentSkill(
+            name="probe_tls",
+            description="Live TLS probe — certificate expiry, protocol, issuer, self-signed check.",
+            kind="deterministic", execution_mode="sync", requires_approval=False,
+            input_schema={"type": "object", "properties": {"hostname": {"type": "string"}, "port": {"type": "integer"}}, "required": ["hostname"]},
+            executor=probe_tls,
+        ),
+        "threat_intel_status": AgentSkill(
+            name="threat_intel_status",
+            description="Health and freshness of all connected threat intelligence feeds.",
+            kind="deterministic", execution_mode="sync", requires_approval=False,
+            input_schema={"type": "object", "properties": {}},
+            executor=threat_intel_status,
         ),
         "map_mitre_attack": AgentSkill(
             name="map_mitre_attack",
